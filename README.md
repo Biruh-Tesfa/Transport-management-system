@@ -1,36 +1,36 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Menaheriya Regional Transport System
 
-## Getting Started
+This Next.js implementation follows RAD v2.1 and SDD v1.0.
 
-First, run the development server:
+## Operational routes
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- `/` - passenger trip search, group booking, payment countdown and certificate
+- `/admin` - vehicle queue, schedules, walk-in operations, swaps and audit
+- `/auth_admin` - station-admin demo sign-in
+- `/auth_super_admin` and `/super-admin` - terminal-scoped activity and support inbox
+- `/boarding` - offline-oriented manifest and passenger check-in
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Demo admin access
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+The demo sign-in asks for username, password, origin terminal, and destination. Any non-empty username and password are accepted; the password is not stored. The selected route controls the admin dashboard and fleet shown. This is a client-side prototype only and is not secure authentication; use a real identity provider and server-side authorization before production.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Both Bahirdar and Gondar (Gonder) have route-specific admin access to Bahirdar, Gondar, Wereta, Addis Ababa, Dessie, Mekelle, Debre Birhan, and Markos, excluding each terminal as its own destination. The two Bahirdar-Gondar directions use one shared corridor fleet with independent queue order and route operations. Newly added route distances and default fares are demo seed values and should be confirmed before production use. The database schema's terminal-and-route-scoped `vehicle_queue` table is the intended foundation for shared production state.
 
-## Learn More
+The demo super-admin sign-in asks for a terminal, username, and password. It accepts any non-empty credentials and only scopes the client-side dashboard; it is not authorization. Admins can send terminal-scoped messages, passengers can submit complaints and follow replies with a demo conversation code, and super-admins can review those conversations and terminal audit entries. Sample conversations and audit entries are explicitly marked `DEMO`.
 
-To learn more about Next.js, take a look at the following resources:
+When a route needs another vehicle, the admin must contact the driver outside the app, record the vehicle only after the driver agrees, add that driver to the terminal queue, and then assign the queued vehicle to a departure. The app does not place calls or contact drivers.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Operational demo state is saved in browser `localStorage` and shared between tabs in the same browser profile. It survives refreshes on that browser only; it is not a database, is not synchronized to other devices, and must not be used for real passenger or credential data. The storage boundary is isolated in `lib/demo-storage.ts` so it can be replaced by server-side PostgreSQL repositories. Do not treat demo login or conversation codes as secure identity verification.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## API routes
 
-## Deploy on Vercel
+- `GET /api/trips`
+- `POST /api/bookings`
+- `POST /api/payo/webhook`
+- `POST /api/boarding/sync`
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The current API is an integration prototype with in-memory behavior. Production seat locking and state transitions require PostgreSQL 16 transactions, Payo credentials and SMS gateway credentials.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Database
+
+PostgreSQL DDL is available in `database/schema.sql`. It includes terminal-scoped users and audit records plus support threads/messages. The app does not connect to PostgreSQL yet; production credentials, server-side authorization, migrations, and transactional repositories still need to be configured and implemented.
