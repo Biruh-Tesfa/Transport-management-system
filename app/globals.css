@@ -57,3 +57,4 @@
   .topbar .language-switch{height:34px}
   .topbar .primary-small{height:38px;padding:0 10px;font-size:12px}
 }
+.primary-small{display:inline-flex;align-items:center;justify-content:center;text-align:center;line-height:1.2;font-size:12px;text-decoration:none;cursor:pointer}

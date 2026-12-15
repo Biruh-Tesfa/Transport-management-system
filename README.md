@@ -33,4 +33,8 @@ The current API is an integration prototype with in-memory behavior. Production 
 
 ## Database
 
-PostgreSQL DDL is available in `database/schema.sql`. It includes terminal-scoped users and audit records plus support threads/messages. The app does not connect to PostgreSQL yet; production credentials, server-side authorization, migrations, and transactional repositories still need to be configured and implemented.
+The backend is designed for one PostgreSQL 16 database, `menaheriya_transport`; separate databases are not needed. `database/schema.sql` creates the tables and indexes for terminals, corridors/routes, users and access, vehicles and per-route queues, trip schedules, daily settings/rollover records, bookings/passengers, payments/refunds, audit logs, support, and notifications.
+
+Create an empty database in your PostgreSQL provider, connect to it, then run `database/schema.sql` once. The script creates the schema objects in `public`; it does not create the database or insert terminal, route, user, or fleet seed records. Do not run it against an existing populated database as a migration.
+
+The application still uses browser-local demo data and its API routes are prototypes. Connecting PostgreSQL, adding migrations and transactional repositories, securing server-side role checks, seeding reference data, and scheduling the 18:00 `Africa/Addis_Ababa` daily rollover remain backend implementation work. The `daily_rollovers` table records idempotent job execution; it does not itself run the job.

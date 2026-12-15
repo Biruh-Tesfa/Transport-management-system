@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import DemoLogoutButton from "@/app/components/demo-logout-button";
@@ -21,7 +21,6 @@ export default function SiteHeader({
   brandHref?: string;
 }) {
   const pathname = usePathname();
-  const [language, setLanguage] = useState<"EN" | "AM">("EN");
   const adminSession = useDemoAdminSession();
   const superAdminSession = useDemoSuperAdminSession();
   const isStaffRoute =
@@ -80,24 +79,6 @@ export default function SiteHeader({
           <div className="header-actions">
             {isStaffRoute ? <DemoLogoutButton /> : null}
             {actions}
-            {isStaffRoute ? (
-              <div className="language-switch" aria-label="Language">
-                <button
-                  type="button"
-                  className={language === "EN" ? "active" : ""}
-                  onClick={() => setLanguage("EN")}
-                >
-                  EN
-                </button>
-                <button
-                  type="button"
-                  className={language === "AM" ? "active" : ""}
-                  onClick={() => setLanguage("AM")}
-                >
-                  አማ
-                </button>
-              </div>
-            ) : null}
           </div>
         ) : null}
       </div>

@@ -4,8 +4,8 @@
  * The booking window opens at 18:00 EAT (12:00 LT evening) for the NEXT travel day.
  * Passengers see Today and Tomorrow as the only two travel day choices.
  *
- * "Today" trips: auto-assigned by the system from whatever was Yesterday's Tomorrow queue.
- * "Tomorrow" trips: manually assigned by the Bahirdar Station Admin.
+ * At 18:00 EAT (12LT), tomorrow trips are promoted to today and expired today
+ * trips are removed. Admins schedule and assign vehicles for tomorrow.
  * On day-one (first setup) the admin assigns BOTH days.
  */
 
@@ -53,7 +53,7 @@ export interface TripSchedule {
   remainingSeats: number;
   status: TripStatus;
   delayMinutes?: number;
-  autoAssigned?: boolean;    // true = system assigned from yesterday's tomorrow queue
+  autoAssigned?: boolean;    // true = promoted from tomorrow at the daily rollover
 }
 
 // ─── Bahirdar routes (origin is always Bahirdar) ───────────────────────────
@@ -260,8 +260,8 @@ export const BAHIRDAR_VEHICLES: Vehicle[] = [
 ];
 
 // ─── Seed trip schedules ────────────────────────────────────────────────────
-// travelDay "today" = auto-assigned from yesterday's tomorrow pool.
-// travelDay "tomorrow" = admin manually assigns.
+// travelDay "today" = current travel-day schedule.
+// travelDay "tomorrow" = next travel-day schedule, managed by admins.
 
 export const SEED_TRIPS: TripSchedule[] = [
   // ── TODAY's trips (auto-assigned by system) ───────────────────────────────

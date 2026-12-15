@@ -16,6 +16,7 @@ import {
   createContext,
   useContext,
   useState,
+  useRef,
   useCallback,
   useEffect,
   useSyncExternalStore,
@@ -108,6 +109,7 @@ export interface StoreState {
   trips: AdminTrip[];
   audit: AuditEntry[];
   supportThreads: SupportThread[];
+  serviceDate?: string;
 }
 
 export interface StoreActions {
@@ -140,6 +142,29 @@ const StoreCtx = createContext<(StoreState & StoreActions) | null>(null);
 
 function nowStr() {
   return new Date().toLocaleTimeString("en-ET", { hour: "2-digit", minute: "2-digit" });
+}
+
+function getEthiopiaServiceDate(now: Date): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Africa/Addis_Ababa",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const getPart = (type: Intl.DateTimeFormatPartTypes) => {
+    const value = parts.find((part) => part.type === type)?.value;
+    if (!value) throw new Error(`Missing ${type} in Ethiopia date formatting.`);
+    return value;
+  };
+  const year = Number(getPart("year"));
+  const month = Number(getPart("month"));
+  const day = Number(getPart("day"));
+  const hour = Number(getPart("hour"));
+  const serviceDay = new Date(Date.UTC(year, month - 1, day));
+  if (hour < 18) serviceDay.setUTCDate(serviceDay.getUTCDate() - 1);
+  return serviceDay.toISOString().slice(0, 10);
 }
 
 function nextTripId() {
@@ -182,7 +207,8 @@ function isStoredDemoState(value: unknown): value is StoreState {
     snapshot.routeQueues !== null &&
     Array.isArray(snapshot.trips) &&
     Array.isArray(snapshot.audit) &&
-    Array.isArray(snapshot.supportThreads)
+    Array.isArray(snapshot.supportThreads) &&
+    (snapshot.serviceDate === undefined || typeof snapshot.serviceDate === "string")
   );
 }
 
@@ -264,6 +290,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [supportThreads, setSupportThreads] = useState<SupportThread[]>(
     createInitialSupportThreads
   );
+  const [serviceDate, setServiceDate] = useState<string | null>(null);
+  const serviceDateRef = useRef<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [storageReady, setStorageReady] = useState(false);
   const persistenceError = useSyncExternalStore(
@@ -277,6 +305,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setRouteQueues(snapshot.routeQueues);
     setTrips(snapshot.trips);
     setAudit(snapshot.audit);
+    const snapshotServiceDate =
+      snapshot.serviceDate ?? getEthiopiaServiceDate(new Date());
+    serviceDateRef.current = snapshotServiceDate;
+    setServiceDate(snapshotServiceDate);
     setSupportThreads(
       snapshot.supportThreads.filter(
         (thread) => thread.requesterRole === "PASSENGER"
@@ -319,6 +351,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }))
         );
         setAudit(createInitialAudit());
+        const currentServiceDate = getEthiopiaServiceDate(new Date());
+        serviceDateRef.current = currentServiceDate;
+        setServiceDate(currentServiceDate);
         setSupportThreads(createInitialSupportThreads());
         setStorageReady(true);
         reportDemoStorageError(null);
@@ -337,15 +372,83 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [applySnapshot]);
 
   useEffect(() => {
-    if (!hydrated || !storageReady) return;
+    if (!hydrated || !storageReady || serviceDate === null) return;
     try {
-      writeDemoState({ vehicles, routeQueues, trips, audit, supportThreads });
+      writeDemoState({
+        vehicles,
+        routeQueues,
+        trips,
+        audit,
+        supportThreads,
+        serviceDate,
+      });
       reportDemoStorageError(null);
     } catch (error) {
       reportDemoStorageError(`Demo data could not be saved: ${persistenceErrorText(error)}`);
       console.error("Could not persist demo state.", error);
     }
-  }, [audit, hydrated, routeQueues, storageReady, supportThreads, trips, vehicles]);
+  }, [audit, hydrated, routeQueues, serviceDate, storageReady, supportThreads, trips, vehicles]);
+
+  const rollOverServiceDay = useCallback(() => {
+    const currentServiceDate = getEthiopiaServiceDate(new Date());
+    if (serviceDateRef.current === null) {
+      serviceDateRef.current = currentServiceDate;
+      setServiceDate(currentServiceDate);
+      return;
+    }
+    if (currentServiceDate === serviceDateRef.current) return;
+
+    serviceDateRef.current = currentServiceDate;
+    setServiceDate(currentServiceDate);
+    const promotedTrips = trips
+      .filter((trip) => trip.travelDay === "tomorrow")
+      .map((trip) => ({
+        ...trip,
+        travelDay: "today" as const,
+        autoAssigned: true,
+      }));
+    const expiredTrips = trips.filter((trip) => trip.travelDay === "today");
+    setTrips(promotedTrips);
+
+    const affectedRouteIds = new Set(
+      [...promotedTrips, ...expiredTrips].map((trip) => trip.routeId)
+    );
+    const rolloverTime = nowStr();
+    setAudit((previous) => [
+      ...Array.from(affectedRouteIds, (routeId, index) => {
+        const route = getRoute(routeId);
+        const promotedCount = promotedTrips.filter(
+          (trip) => trip.routeId === routeId
+        ).length;
+        const expiredCount = expiredTrips.filter(
+          (trip) => trip.routeId === routeId
+        ).length;
+        return {
+          id: Date.now() + index,
+          time: rolloverTime,
+          actor: "System",
+          terminalId: route?.originTerminalId ?? null,
+          routeLabel: route?.name ?? "SYSTEM",
+          action: `Daily rollover: ${promotedCount} tomorrow departure(s) moved to today; ${expiredCount} expired departure(s) removed.`,
+        };
+      }),
+      ...previous,
+    ]);
+  }, [trips]);
+
+  useEffect(() => {
+    if (!hydrated || !storageReady) return;
+    rollOverServiceDay();
+    const intervalId = window.setInterval(rollOverServiceDay, 30_000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") rollOverServiceDay();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [hydrated, rollOverServiceDay, storageReady]);
 
   const addAudit = useCallback((entry: Omit<AuditEntry, "id" | "time" | "terminalId"> & { terminalId?: string | null }) => {
     const route = ALL_ROUTES.find(
@@ -388,6 +491,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (vData, routeId, actorName) => {
       const route = getRoute(routeId);
       if (!route) return "Route not found";
+      const queue = routeQueues[routeId];
+      if (!queue) return "Route queue not found";
       if (vehicles.some((vehicle) => vehicle.plateNumber === vData.plateNumber)) {
         return "A vehicle with this plate already exists";
       }
@@ -399,17 +504,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         vehicleId: `V-${Date.now()}`,
         queuePosition: 0,
         removedFromQueue: false,
-        queueStatus: "OFF_QUEUE",
+        queueStatus: "WAITING",
       };
       setVehicles((prev) => [...prev, newVehicle]);
+      setRouteQueues((prev) => {
+        const current = prev[routeId];
+        if (!current) return prev;
+        return {
+          ...prev,
+          [routeId]: {
+            order: [...current.order, newVehicle.vehicleId],
+            statusByVehicleId: {
+              ...current.statusByVehicleId,
+              [newVehicle.vehicleId]: "WAITING",
+            },
+          },
+        };
+      });
       addAudit({
         actor: actorName,
         routeLabel: route.name,
-        action: `Recorded agreed driver ${newVehicle.driverName || newVehicle.plateNumber} (${newVehicle.plateNumber}) as available; not yet queued`,
+        action: `Added agreed driver ${newVehicle.driverName || newVehicle.plateNumber} (${newVehicle.plateNumber}) to the queue`,
       });
       return null;
     },
-    [addAudit, vehicles]
+    [addAudit, routeQueues, vehicles]
   );
 
   const addVehicleToQueue: StoreActions["addVehicleToQueue"] = useCallback(

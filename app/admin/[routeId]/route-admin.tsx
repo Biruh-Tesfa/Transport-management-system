@@ -158,7 +158,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
       return;
     }
 
-    showOk(`${newPlate.trim().toUpperCase()} saved as available. Add the agreed driver to the queue before assigning a departure.`);
+    showOk(`${newPlate.trim().toUpperCase()} added to the queue. Assign a departure when ready.`);
     setModal(null);
     setNewDriverName("");
     setNewDriverPhone("");
@@ -405,9 +405,16 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
             <section className="panel">
               <div className="panel-head-row">
                 <h2>{TERMINAL_NAMES[route.originTerminalId]} vehicle queue</h2>
+                <button
+                  className="primary-small"
+                  type="button"
+                  onClick={() => setModal({ kind: "addVehicle" })}
+                >
+                  + Add vehicle
+                </button>
               </div>
               <p style={{ fontSize:11,color:"#9299a8",marginTop:0 }}>
-                Contact drivers outside the app. Add only drivers who agree; a new driver must enter this queue before being assigned to a departure.
+                Contact drivers outside the app and add only those who agree to join this queue.
               </p>
               {queuedVehicles.length === 0
                 ? <p style={{ fontSize:12,color:"#a33e3e" }}>No vehicles are waiting in this route queue.</p>
@@ -498,7 +505,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
             {modal.kind === "addVehicle" && (
               <div className="form-fields">
                 <p style={{ fontSize:12,color:"#697188" }}>
-                  Call the driver outside this app first. Save their vehicle only after they agree. It stays outside the queue until you add it from the queue panel.
+                  Call the driver outside this app first. Add the vehicle only after the driver agrees to join this queue.
                 </p>
                 <label><span>Driver name</span><input required value={newDriverName} onChange={(event) => setNewDriverName(event.target.value)} /></label>
                 <label><span>Driver phone</span><input required inputMode="tel" value={newDriverPhone} onChange={(event) => setNewDriverPhone(event.target.value)} /></label>
@@ -521,7 +528,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                   <input type="checkbox" checked={driverAgreed} onChange={(event) => setDriverAgreed(event.target.checked)} />
                   <span>The driver agreed to join this terminal&apos;s queue.</span>
                 </label>
-                <button className="primary-button" onClick={handleAddVehicle} disabled={!driverAgreed}>Save available driver</button>
+                <button className="primary-button" onClick={handleAddVehicle} disabled={!driverAgreed}>Add agreed driver to queue</button>
               </div>
             )}
 
