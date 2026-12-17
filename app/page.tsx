@@ -4,17 +4,63 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ALL_ROUTES,
-  SEED_TRIPS,
   TERMINAL_NAMES,
   formatTime,
   getRoute,
-  getVehicle,
+  type TripSchedule,
+  type VehicleType,
 } from "@/lib/data";
 import SiteHeader from "@/app/components/site-header";
 import { useDemoAdminSession } from "@/app/components/use-demo-admin-session";
 import SupportCenter from "@/app/components/support-center";
 
 type Lang = "EN" | "አማ";
+
+type TripLoadState = {
+  key: string;
+  trips: PassengerTripSchedule[];
+  error: string | null;
+};
+
+type PassengerTripSchedule = TripSchedule & {
+  vehicle: {
+    type: VehicleType;
+    plateNumber: string;
+    seatCapacity: number;
+    mahberat: string;
+  };
+};
+
+function isTripSchedule(value: unknown): value is PassengerTripSchedule {
+  if (!value || typeof value !== "object") return false;
+  const trip = value as Partial<TripSchedule>;
+  const vehicle = "vehicle" in value ? value.vehicle : null;
+  return (
+    typeof trip.tripId === "string" &&
+    typeof trip.routeId === "string" &&
+    (typeof trip.vehicleId === "string" || trip.vehicleId === null) &&
+    (trip.travelDay === "today" || trip.travelDay === "tomorrow") &&
+    typeof trip.launchHour === "number" &&
+    typeof trip.launchMinute === "number" &&
+    typeof trip.periodLabel === "string" &&
+    typeof trip.fareEtb === "number" &&
+    typeof trip.totalSeats === "number" &&
+    typeof trip.remainingSeats === "number" &&
+    typeof vehicle === "object" &&
+    vehicle !== null &&
+    "type" in vehicle &&
+    (vehicle.type === "BUS" || vehicle.type === "MINIBUS") &&
+    "plateNumber" in vehicle &&
+    typeof vehicle.plateNumber === "string" &&
+    "seatCapacity" in vehicle &&
+    typeof vehicle.seatCapacity === "number" &&
+    "mahberat" in vehicle &&
+    typeof vehicle.mahberat === "string" &&
+    ["SCHEDULED", "OPEN", "FULL", "DELAYED", "DEPARTED", "CANCELLED"].includes(
+      trip.status ?? ""
+    )
+  );
+}
 
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
   const paths: Record<string, React.ReactNode> = {
@@ -80,8 +126,6 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
   );
 }
 
-type BookingStep = "details" | "otp" | "payment" | "certificate";
-
 export default function Home({
   mode = "passenger",
 }: {
@@ -114,86 +158,183 @@ export default function Home({
   const originName = TERMINAL_NAMES[originTerminalId];
   const originNameAm =
     originTerminalId === "GONDAR" ? "ጎንደር" : "ባህር ዳር";
-  const statusTrips = SEED_TRIPS.filter(
-    (trip) =>
-      trip.travelDay === "today" &&
-      getRoute(trip.routeId)?.originTerminalId === originTerminalId &&
-      (!adminSession || trip.routeId === adminSession.routeId)
-  );
-
   // booking flow
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
-  const [step, setStep] = useState<BookingStep>("details");
   const [qty, setQty] = useState(1);
   const [names, setNames] = useState<string[]>([""]);
   const [phone, setPhone] = useState("");
-  const [otp, setOtp] = useState("");
-  const [seconds, setSeconds] = useState(300);
+  const [bookingError, setBookingError] = useState("");
+  const [requestKey, setRequestKey] = useState("");
+  const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
+  const [tripLoad, setTripLoad] = useState<TripLoadState | null>(null);
+  const scheduleKey = `${originTerminalId}:${travelDay}`;
 
-  // lock countdown
   useEffect(() => {
-    if (step !== "payment") return;
-    const t = window.setInterval(
-      () => setSeconds((s) => Math.max(0, s - 1)),
-      1000
-    );
-    return () => window.clearInterval(t);
-  }, [step]);
+    const controller = new AbortController();
+    const loadTrips = async () => {
+      try {
+        const response = await fetch(
+          `/api/trips?day=${travelDay}&origin=${encodeURIComponent(originTerminalId)}`,
+          { signal: controller.signal, cache: "no-store" }
+        );
+        let body: unknown;
+        try {
+          body = await response.json();
+        } catch {
+          throw new Error("The departures service returned an invalid response.");
+        }
+        if (!response.ok) {
+          const message =
+            typeof body === "object" &&
+            body !== null &&
+            "error" in body &&
+            typeof body.error === "string"
+              ? body.error
+              : "Could not load departures.";
+          throw new Error(message);
+        }
+        if (
+          typeof body !== "object" ||
+          body === null ||
+          !("trips" in body) ||
+          !Array.isArray(body.trips) ||
+          !body.trips.every(isTripSchedule)
+        ) {
+          throw new Error("The departures service returned invalid trip data.");
+        }
+        setTripLoad({ key: scheduleKey, trips: body.trips, error: null });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setTripLoad({
+          key: scheduleKey,
+          trips: [],
+          error: error instanceof Error ? error.message : "Could not load departures.",
+        });
+      }
+    };
+
+    void loadTrips();
+    return () => controller.abort();
+  }, [originTerminalId, scheduleKey, travelDay]);
 
   useEffect(() => {
     if ("serviceWorker" in navigator)
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
   }, []);
 
-  const trips = useMemo(() => {
-    return SEED_TRIPS.filter((trip) => {
-      if (trip.travelDay !== travelDay) return false;
-      if (trip.vehicleId === null) return false; // unassigned = not bookable
-      if (trip.status === "DEPARTED" || trip.status === "CANCELLED") return false;
-      if (getRoute(trip.routeId)?.originTerminalId !== originTerminalId) return false;
-      if (activeDestination !== "all" && trip.routeId !== activeDestination)
-        return false;
-      if (vehicleFilter !== "all") {
-        const v = getVehicle(trip.vehicleId);
-        if (!v || v.type !== vehicleFilter) return false;
-      }
-      return true;
-    });
-  }, [travelDay, activeDestination, vehicleFilter, originTerminalId]);
-
-  const selectedTrip = SEED_TRIPS.find((t) => t.tripId === selectedTripId) ?? null;
+  const scheduleTrips =
+    tripLoad?.key === scheduleKey ? tripLoad.trips : [];
+  const scheduleError =
+    tripLoad?.key === scheduleKey ? tripLoad.error : null;
+  const scheduleLoaded = tripLoad?.key === scheduleKey;
+  const trips = useMemo(
+    () =>
+      scheduleTrips.filter((trip) => {
+        if (activeDestination !== "all" && trip.routeId !== activeDestination) {
+          return false;
+        }
+        if (vehicleFilter !== "all") {
+          if (trip.vehicle.type !== vehicleFilter) return false;
+        }
+        return true;
+      }),
+    [scheduleTrips, activeDestination, vehicleFilter]
+  );
+  const statusTrips = scheduleTrips.filter(
+    (trip) =>
+      getRoute(trip.routeId)?.originTerminalId === originTerminalId &&
+      (!adminSession || trip.routeId === adminSession.routeId)
+  );
+  const selectedTrip =
+    scheduleTrips.find((trip) => trip.tripId === selectedTripId) ?? null;
   const selectedRoute = selectedTrip ? getRoute(selectedTrip.routeId) : null;
-  const selectedVehicle = selectedTrip ? getVehicle(selectedTrip.vehicleId) : null;
+  const selectedVehicle = selectedTrip?.vehicle ?? null;
 
   const openBooking = (tripId: string) => {
     setSelectedTripId(tripId);
-    setStep("details");
     setQty(1);
     setNames([""]);
     setPhone("");
-    setOtp("");
+    setBookingError("");
+    setRequestKey(crypto.randomUUID());
+    setIsSubmittingBooking(false);
   };
 
   const closeBooking = () => setSelectedTripId(null);
 
+  const continueToPayment = async () => {
+    if (isSubmittingBooking) return;
+    if (names.some((name) => !name.trim())) {
+      setBookingError(lang === "EN" ? "Enter every passenger's full name." : "የእያንዳንዱን ተሳፋሪ ሙሉ ስም ያስገቡ።");
+      return;
+    }
+    if (!phone.trim()) {
+      setBookingError(lang === "EN" ? "Enter a phone number." : "ስልክ ቁጥር ያስገቡ።");
+      return;
+    }
+    setBookingError("");
+    setIsSubmittingBooking(true);
+    try {
+      const response = await fetch("/api/bookings", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          tripId: selectedTripId,
+          requestKey,
+          passengerNames: names.map((name) => name.trim()),
+          phone: phone.trim(),
+        }),
+      });
+      let result: unknown;
+      try {
+        result = await response.json();
+      } catch {
+        throw new Error("The booking service returned an invalid response.");
+      }
+      if (!response.ok) {
+        const message =
+          typeof result === "object" &&
+          result !== null &&
+          "error" in result &&
+          typeof result.error === "string"
+            ? result.error
+            : "Could not start your booking.";
+        throw new Error(message);
+      }
+      if (
+        typeof result !== "object" ||
+        result === null ||
+        !("paymentUrl" in result) ||
+        typeof result.paymentUrl !== "string"
+      ) {
+        throw new Error("Payo did not return a payment link.");
+      }
+      const paymentUrl = new URL(result.paymentUrl);
+      if (
+        paymentUrl.origin !== "https://checkout.payment.et" ||
+        !paymentUrl.pathname.startsWith("/pay/")
+      ) {
+        throw new Error("Payo returned an unexpected payment link.");
+      }
+      window.location.assign(paymentUrl.toString());
+    } catch (error) {
+      setBookingError(
+        error instanceof Error ? error.message : "Could not start your booking."
+      );
+      setIsSubmittingBooking(false);
+    }
+  };
+
   const changeQty = (n: number) => {
     const bounded = Math.max(1, Math.min(4, n));
     setQty(bounded);
+    setBookingError("");
     setNames((prev) => {
       const next = prev.slice(0, bounded);
       while (next.length < bounded) next.push("");
       return next;
     });
   };
-
-  const startPayment = () => {
-    if (!selectedTrip) return;
-    const lockSec = selectedTrip.remainingSeats <= 3 ? 180 : 300;
-    setSeconds(lockSec);
-    setStep("payment");
-  };
-
-  const countdownLabel = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
   // today's real date label — computed client-side only (not during prerender)
   useEffect(() => {
@@ -387,7 +528,15 @@ export default function Home({
             </label>
           </div>
 
-          {trips.length === 0 ? (
+          {scheduleError ? (
+            <div className="empty-state" role="alert">
+              <p>{scheduleError}</p>
+            </div>
+          ) : !scheduleLoaded ? (
+            <div className="empty-state" role="status">
+              <p>{lang === "EN" ? "Loading departures…" : "ጉዞዎችን በመጫን ላይ…"}</p>
+            </div>
+          ) : trips.length === 0 ? (
             <div className="empty-state">
               <p>
                 {lang === "EN"
@@ -399,7 +548,7 @@ export default function Home({
             <div className="trip-list">
               {trips.map((trip) => {
                 const route = getRoute(trip.routeId)!;
-                const vehicle = getVehicle(trip.vehicleId)!;
+                const vehicle = trip.vehicle;
                 const isFull = trip.status === "FULL" || trip.remainingSeats === 0;
                 const isScarce = trip.remainingSeats > 0 && trip.remainingSeats <= 3;
                 return (
@@ -505,13 +654,17 @@ export default function Home({
             </div>
             <p>
               {lang === "EN"
-                ? "Booking window opens 18:00 EAT"
-                : "ቦታ ማስያዝ 18:00 ምሽት ይጀምራል"}
+                ? "Booking window opens 12:00 PM EAT"
+                : "ቦታ ማስያዝ 12:00 ቀን ይጀምራል"}
             </p>
             <div className="status-grid">
               <div>
                 <strong>{statusTrips.filter((trip) => trip.vehicleId).length}</strong>
-                <span>{lang === "EN" ? "Departures today" : "የዛሬ ጉዞዎች"}</span>
+                <span>
+                  {travelDay === "today"
+                    ? lang === "EN" ? "Departures today" : "የዛሬ ጉዞዎች"
+                    : lang === "EN" ? "Departures tomorrow" : "የነገ ጉዞዎች"}
+                </span>
               </div>
               <div>
                 <strong>
@@ -532,12 +685,12 @@ export default function Home({
               </span>
               <div>
                 <strong>
-                  {lang === "EN" ? "Verify your phone" : "ስልክዎን ያረጋግጡ"}
+                  {lang === "EN" ? "Pay with Payo" : "በPayo ይክፈሉ"}
                 </strong>
                 <p>
                   {lang === "EN"
-                    ? "OTP protects your booking"
-                    : "OTP ቦታዎን ይጠብቃል"}
+                    ? "Your booking is confirmed only after approval."
+                    : "ቦታ ማስያዝዎ ከክፍያ ፈቃድ በኋላ ብቻ ይረጋገጣል።"}
                 </p>
               </div>
             </div>
@@ -548,13 +701,13 @@ export default function Home({
               <div>
                 <strong>
                   {lang === "EN"
-                    ? "Keep your certificate"
-                    : "ሰርተፊኬትዎን ያስቀምጡ"}
+                    ? "Upload your bank receipt"
+                    : "የባንክ ደረሰኝዎን ይጫኑ"}
                 </strong>
                 <p>
                   {lang === "EN"
-                    ? "One QR covers all passengers"
-                    : "አንድ QR ሁሉንም ሰዎች ይሸፍናል"}
+                    ? "Payo reviews it before approving payment."
+                    : "Payo ክፍያውን ከመፍቀዱ በፊት ይመረምረዋል።"}
                 </p>
               </div>
             </div>
@@ -629,52 +782,7 @@ export default function Home({
             aria-label="Close booking"
           />
           <aside className="booking-panel">
-            {step === "certificate" ? (
-              <div className="certificate-view">
-                <button
-                  className="close-button"
-                  onClick={closeBooking}
-                  aria-label="Close"
-                >
-                  ×
-                </button>
-                <div className="success-mark">✓</div>
-                <p className="eyebrow dark">
-                  {lang === "EN" ? "Payment confirmed" : "ክፍያ ተረጋግጧል"}
-                </p>
-                <h2>
-                  {lang === "EN" ? "Boarding certificate" : "የሚሳፈሩበት ሰርተፊኬት"}
-                </h2>
-                <div className="ticket">
-                  <div className="ticket-top">
-                    <strong>MEN-BDR-{String(Math.floor(Math.random() * 9000) + 1000)}</strong>
-                    <span>PAID</span>
-                  </div>
-                  <div className="qr-placeholder">
-                    <Icon name="qr" size={92} />
-                  </div>
-                  <p className="admit">
-                    ADMITS: {qty} PASSENGER{qty > 1 ? "S" : ""}
-                  </p>
-                  <div className="ticket-route">
-                    <strong>{TERMINAL_NAMES[selectedRoute.originTerminalId]}</strong>
-                    <span>→</span>
-                    <strong>{selectedRoute.destination}</strong>
-                  </div>
-                  <div className="ticket-meta">
-                    <span>{selectedVehicle.plateNumber}</span>
-                    <span>
-                      {formatTime(selectedTrip.launchHour, selectedTrip.launchMinute)}{" "}
-                      {selectedTrip.periodLabel}
-                    </span>
-                  </div>
-                </div>
-                <button className="primary-button" onClick={closeBooking}>
-                  {lang === "EN" ? "Done" : "ጨርስ"}
-                </button>
-              </div>
-            ) : (
-              <>
+            <>
                 <div className="panel-head">
                   <div>
                     <p className="eyebrow dark">
@@ -693,9 +801,6 @@ export default function Home({
                   </button>
                 </div>
 
-                {/* ── Step: details ─────────────────────────────────── */}
-                {step === "details" && (
-                  <>
                     <div className="booking-summary">
                       <span>
                         {selectedVehicle.type === "BUS"
@@ -736,6 +841,7 @@ export default function Home({
                               : `${lang === "EN" ? "Passenger" : "ተሳፋሪ"} ${i + 1}`}
                           </span>
                           <input
+                            required
                             value={name}
                             onChange={(e) =>
                               setNames((prev) =>
@@ -753,6 +859,8 @@ export default function Home({
                           {lang === "EN" ? "Phone number" : "ስልክ ቁጥር"}
                         </span>
                         <input
+                          required
+                          type="tel"
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
                           placeholder="+251 9…"
@@ -760,118 +868,21 @@ export default function Home({
                         />
                       </label>
                     </div>
+                    {bookingError ? <p role="alert" className="login-error">{bookingError}</p> : null}
                     <div className="total-row">
                       <span>{lang === "EN" ? "Total" : "ጠቅላላ"}</span>
                       <strong>{selectedTrip.fareEtb * qty} ETB</strong>
                     </div>
                     <button
                       className="primary-button"
-                      onClick={() => setStep("otp")}
+                      onClick={continueToPayment}
+                      disabled={isSubmittingBooking}
                     >
-                      {lang === "EN" ? "Verify phone via OTP" : "OTP ያረጋግጡ"}
+                      {isSubmittingBooking
+                        ? (lang === "EN" ? "Opening Payo checkout…" : "የPayo ክፍያ በመክፈት ላይ…")
+                        : (lang === "EN" ? "Continue to Payo payment" : "ወደ Payo ክፍያ ይቀጥሉ")}
                     </button>
-                  </>
-                )}
-
-                {/* ── Step: OTP ─────────────────────────────────────── */}
-                {step === "otp" && (
-                  <div className="payment-view">
-                    <div className="timer-card" style={{ background: "#edf3fd", borderColor: "#bdd1ee", color: "#1a3d6e" }}>
-                      <Icon name="shield" />
-                      <div>
-                        <span>
-                          {lang === "EN"
-                            ? "SMS sent to"
-                            : "SMS ተልኳል ወደ"}
-                        </span>
-                        <strong style={{ fontSize: 16 }}>{phone || "+251 9…"}</strong>
-                      </div>
-                    </div>
-                    <div className="form-fields" style={{ marginTop: 20 }}>
-                      <label>
-                        <span>
-                          {lang === "EN"
-                            ? "Enter 6-digit OTP"
-                            : "6-ዲጂት OTP ያስገቡ"}
-                        </span>
-                        <input
-                          value={otp}
-                          onChange={(e) => setOtp(e.target.value)}
-                          placeholder="_ _ _ _ _ _"
-                          inputMode="numeric"
-                          maxLength={6}
-                          style={{ letterSpacing: 8, textAlign: "center", fontSize: 22 }}
-                        />
-                      </label>
-                    </div>
-                    <button
-                      className="primary-button"
-                      style={{ marginTop: 20 }}
-                      onClick={startPayment}
-                      disabled={otp.length !== 6}
-                    >
-                      {lang === "EN" ? "Confirm & continue" : "አረጋግጥ"}
-                    </button>
-                    <button
-                      className="text-button"
-                      onClick={() => setStep("details")}
-                    >
-                      {lang === "EN" ? "← Back" : "← ተመለስ"}
-                    </button>
-                  </div>
-                )}
-
-                {/* ── Step: payment ────────────────────────────────── */}
-                {step === "payment" && (
-                  <div className="payment-view">
-                    <div className="timer-card">
-                      <Icon name="clock" />
-                      <div>
-                        <span>
-                          {lang === "EN"
-                            ? "Seat hold expires in"
-                            : "ቦታ ማቆያ ጊዜ"}
-                        </span>
-                        <strong>{countdownLabel}</strong>
-                      </div>
-                    </div>
-                    <div className="payment-info">
-                      <span>{lang === "EN" ? "Amount due" : "የሚከፈለው"}</span>
-                      <strong>{selectedTrip.fareEtb * qty} ETB</strong>
-                    </div>
-                    <div className="payment-method">
-                      <span className="payo-mark">Payo</span>
-                      <div>
-                        <strong>CBE Mobile Banking</strong>
-                        <small>Commercial Bank of Ethiopia</small>
-                      </div>
-                      <span className="check">✓</span>
-                    </div>
-                    <button
-                      className="primary-button"
-                      disabled={seconds === 0}
-                      onClick={() => setStep("certificate")}
-                    >
-                      {seconds === 0
-                        ? lang === "EN"
-                          ? "Hold expired"
-                          : "ጊዜ አልፏል"
-                        : lang === "EN"
-                        ? "Confirm payment"
-                        : "ክፍያ አረጋግጥ"}
-                    </button>
-                    <button
-                      className="text-button"
-                      onClick={() => setStep("details")}
-                    >
-                      {lang === "EN"
-                        ? "Cancel and release seats"
-                        : "ሰርዝ"}
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
+            </>
           </aside>
         </div>
       )}

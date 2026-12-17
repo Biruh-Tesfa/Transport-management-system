@@ -1,0 +1,114 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+
+type ConfirmationStatus = "loading" | "approved" | "pending" | "rejected" | "not_found";
+
+export default function BookingConfirmationClient() {
+  const params = useSearchParams();
+  const bookingId = params.get("bookingId");
+  const orderId = params.get("orderId");
+  const [status, setStatus] = useState<ConfirmationStatus>("loading");
+  const [attempts, setAttempts] = useState(0);
+
+  useEffect(() => {
+    if (!bookingId) {
+      setStatus("not_found");
+      return;
+    }
+    const MAX_ATTEMPTS = 10;
+    const POLL_INTERVAL_MS = 3_000;
+    const poll = async () => {
+      try {
+        const response = await fetch(
+          `/api/bookings/${encodeURIComponent(bookingId)}/status`,
+          { cache: "no-store" }
+        );
+        if (response.status === 404) {
+          setStatus("not_found");
+          return;
+        }
+        if (!response.ok) return;
+        const data = (await response.json()) as { status?: string };
+        if (data.status === "PAID" || data.status === "PARTIALLY_BOARDED" || data.status === "BOARDED") {
+          setStatus("approved");
+          return;
+        }
+        if (data.status === "CANCELLED" || data.status === "EXPIRED" || data.status === "REFUNDED") {
+          setStatus("rejected");
+          return;
+        }
+      } catch {}
+      setAttempts((prev) => {
+        const next = prev + 1;
+        if (next >= MAX_ATTEMPTS) setStatus("pending");
+        return next;
+      });
+    };
+    void poll();
+    const timer = setInterval(() => {
+      setAttempts((current) => {
+        if (current >= MAX_ATTEMPTS) {
+          clearInterval(timer);
+          return current;
+        }
+        void poll();
+        return current;
+      });
+    }, POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [bookingId]);
+
+  return (
+    <main className="auth-screen">
+      <section className="auth-message demo-login-card" style={{ maxWidth: 480 }}>
+        {status === "loading" && (
+          <>
+            <p className="eyebrow dark">Payment confirmation</p>
+            <h1>Checking your payment…</h1>
+            <p style={{ color: "#63718a" }}>This usually takes a few seconds. Please do not close this page.</p>
+            <div role="status" aria-label="Loading" style={{ margin: "24px auto", width: 36, height: 36, borderRadius: "50%", border: "3px solid #e5e7eb", borderTopColor: "#2563eb", animation: "spin 0.8s linear infinite" }} />
+            <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+            {attempts > 3 && <p style={{ fontSize: 12, color: "#969dab" }}>Still waiting for Payo… ({attempts * 3}s)</p>}
+          </>
+        )}
+        {status === "approved" && (
+          <>
+            <p className="eyebrow dark" style={{ color: "#16a34a" }}>Payment approved</p>
+            <h1>Your ticket is confirmed ✓</h1>
+            <p style={{ color: "#63718a" }}>Show your certificate code and QR token to station staff when boarding.</p>
+            {bookingId && <div style={{ margin: "20px 0", padding: "14px 18px", background: "#f0fdf4", borderRadius: 10, border: "1px solid #bbf7d0", fontFamily: "monospace", fontSize: 13, color: "#166534", wordBreak: "break-all" }}>Booking ID: {bookingId}{orderId && <><br />Order: {orderId}</>}</div>}
+            <Link href="/" className="primary-button" style={{ display: "block", textAlign: "center", marginTop: 8 }}>Back to departures</Link>
+          </>
+        )}
+        {status === "pending" && (
+          <>
+            <p className="eyebrow dark" style={{ color: "#d97706" }}>Payment pending</p>
+            <h1>We're still waiting for Payo</h1>
+            <p style={{ color: "#63718a" }}>If Payo approved the transfer, your ticket will be confirmed automatically.</p>
+            {bookingId && <div style={{ margin: "16px 0", padding: "14px 18px", background: "#fffbeb", borderRadius: 10, border: "1px solid #fde68a", fontFamily: "monospace", fontSize: 13, color: "#92400e", wordBreak: "break-all" }}>{bookingId}</div>}
+            <Link href="/" className="primary-button" style={{ display: "block", textAlign: "center", marginTop: 8 }}>Back to departures</Link>
+          </>
+        )}
+        {status === "rejected" && (
+          <>
+            <p className="eyebrow dark" style={{ color: "#dc2626" }}>Payment not approved</p>
+            <h1>Your booking was not completed</h1>
+            <p style={{ color: "#63718a" }}>Payo rejected or cancelled the payment. The seats have been released.</p>
+            <Link href="/" className="primary-button" style={{ display: "block", textAlign: "center", marginTop: 16 }}>Try again</Link>
+          </>
+        )}
+        {status === "not_found" && (
+          <>
+            <p className="eyebrow dark">Booking not found</p>
+            <h1>We couldn't find this booking</h1>
+            <p style={{ color: "#63718a" }}>The booking ID in the URL is invalid or has expired.</p>
+            <Link href="/" className="primary-button" style={{ display: "block", textAlign: "center", marginTop: 16 }}>Back to departures</Link>
+          </>
+        )}
+      </section>
+    </main>
+  );
+}

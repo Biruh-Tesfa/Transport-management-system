@@ -1,75 +1,130 @@
 import { NextResponse } from "next/server";
-import {
-  ALL_ROUTES,
-  SEED_TRIPS,
-  TERMINAL_NAMES,
-  formatTime,
-  getRoute,
-  getVehicle,
-} from "@/lib/data";
+import { ALL_ROUTES, TERMINAL_NAMES, type TripSchedule, type VehicleType } from "@/lib/data";
+import { getPostgresPool } from "@/lib/server/db";
+import { runNoonRollover } from "@/lib/server/rollover";
 
-/**
- * GET /api/trips
- *
- * Query params:
- *   day        = "today" | "tomorrow"   (default: "today")
- *   routeId    = route filter           (optional)
- *   vehicleType= "BUS" | "MINIBUS"      (optional)
- *
- * Only returns trips that have an assigned vehicle and are not CANCELLED/DEPARTED.
- * Origin can be selected with the `origin` query parameter.
- */
+type TripRow = {
+  trip_id: string;
+  route_code: string | null;
+  vehicle_id: string;
+  plate_number: string;
+  vehicle_type: VehicleType;
+  seat_capacity: number;
+  mahberat_name: string;
+  travel_day: "today" | "tomorrow";
+  launch_hour: number;
+  launch_minute: number;
+  period_label: string;
+  fare_etb: string;
+  total_seats: number;
+  remaining_seats: number;
+  status: TripSchedule["status"];
+  delay_minutes: number | null;
+  auto_assigned: boolean;
+};
+
 export async function GET(request: Request) {
+  if (!process.env.DATABASE_URL) {
+    return NextResponse.json(
+      { error: "The PostgreSQL database is not configured." },
+      { status: 503 }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
-  const day = (searchParams.get("day") ?? "today") as "today" | "tomorrow";
-  const routeId = searchParams.get("routeId");
-  const vehicleType = searchParams.get("vehicleType");
+  const day = searchParams.get("day") ?? "today";
   const origin = (searchParams.get("origin") ?? "BAHIRDAR").toUpperCase();
+  if (day !== "today" && day !== "tomorrow") {
+    return NextResponse.json({ error: "Day must be today or tomorrow." }, { status: 400 });
+  }
+  if (!Object.hasOwn(TERMINAL_NAMES, origin)) {
+    return NextResponse.json({ error: "Unknown origin terminal." }, { status: 400 });
+  }
 
-  const filtered = SEED_TRIPS.filter((trip) => {
-    if (trip.travelDay !== day) return false;
-    if (!trip.vehicleId) return false;
-    if (trip.status === "DEPARTED" || trip.status === "CANCELLED") return false;
-    if (getRoute(trip.routeId)?.originTerminalId !== origin) return false;
-    if (routeId && trip.routeId !== routeId) return false;
-    if (vehicleType) {
-      const v = getVehicle(trip.vehicleId);
-      if (!v || v.type !== vehicleType) return false;
-    }
-    return true;
-  });
+  try {
+    const db = getPostgresPool();
+    await runNoonRollover(db);
+    const result = await db.query<TripRow>(
+      `WITH local_clock AS (
+         SELECT NOW() AT TIME ZONE 'Africa/Addis_Ababa' AS local_now
+       ),
+       service_day AS (
+         SELECT CASE
+           WHEN EXTRACT(HOUR FROM local_now) < 12 THEN local_now::date - 1
+           ELSE local_now::date
+         END AS service_date
+         FROM local_clock
+       )
+       SELECT t.trip_id,
+              r.public_code AS route_code,
+              v.vehicle_id,
+              v.plate_number,
+              v.type AS vehicle_type,
+              v.seat_capacity,
+              $1::text AS travel_day,
+              EXTRACT(HOUR FROM t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::integer AS launch_hour,
+              EXTRACT(MINUTE FROM t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::integer AS launch_minute,
+              CASE
+                WHEN EXTRACT(HOUR FROM t.departure_at AT TIME ZONE 'Africa/Addis_Ababa') < 12 THEN 'ጠዋት'
+                WHEN EXTRACT(HOUR FROM t.departure_at AT TIME ZONE 'Africa/Addis_Ababa') < 18 THEN 'ቀን'
+                ELSE 'ማታ'
+              END AS period_label,
+              t.fare_etb,
+              t.total_seats,
+              t.remaining_seats,
+              t.status,
+              t.delay_minutes,
+              t.auto_assigned,
+              m.name AS mahberat_name
+       FROM trip_schedules t
+       JOIN routes r ON r.route_id = t.route_id
+       JOIN terminals terminal ON terminal.terminal_id = r.origin_terminal_id
+       JOIN vehicles v ON v.vehicle_id = t.vehicle_id
+       JOIN mahberats m ON m.mahberat_id = v.mahberat_id
+       CROSS JOIN service_day d
+       WHERE terminal.code = $2
+         AND (t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::date =
+             d.service_date + 1 + CASE WHEN $1 = 'tomorrow' THEN 1 ELSE 0 END
+         AND t.departure_at > NOW()
+         AND t.status NOT IN ('CANCELLED', 'DEPARTED')
+         AND t.vehicle_id IS NOT NULL
+       ORDER BY t.departure_at`,
+      [day, origin]
+    );
 
-  const result = filtered.map((trip) => {
-    const route = getRoute(trip.routeId);
-    const vehicle = getVehicle(trip.vehicleId);
-    const originAm = origin === "GONDAR" ? "ጎንደር" : "ባህር ዳር";
-    return {
-      tripId: trip.tripId,
-      travelDay: trip.travelDay,
-      origin: TERMINAL_NAMES[origin] ?? origin,
-      originAm,
-      destination: route?.destination ?? "",
-      destinationAm: route?.destinationAm ?? "",
-      routeId: trip.routeId,
-      launchTime: formatTime(trip.launchHour, trip.launchMinute),
-      periodLabel: trip.periodLabel,
-      vehicleType: vehicle?.type ?? "",
-      plateNumber: vehicle?.plateNumber ?? "",
-      seatCapacity: vehicle?.seatCapacity ?? 0,
-      mahberat: vehicle?.mahberat ?? "",
-      fareEtb: trip.fareEtb,
-      totalSeats: trip.totalSeats,
-      remainingSeats: trip.remainingSeats,
+    const trips = result.rows.map((trip) => ({
+      tripId: trip.trip_id,
+      routeId: trip.route_code ?? "",
+      vehicleId: trip.vehicle_id,
+      vehicle: {
+        type: trip.vehicle_type,
+        plateNumber: trip.plate_number,
+        seatCapacity: trip.seat_capacity,
+        mahberat: trip.mahberat_name,
+      },
+      travelDay: trip.travel_day,
+      launchHour: trip.launch_hour,
+      launchMinute: trip.launch_minute,
+      periodLabel: trip.period_label,
+      fareEtb: Number(trip.fare_etb),
+      totalSeats: trip.total_seats,
+      remainingSeats: trip.remaining_seats,
       status: trip.status,
-      delayMinutes: trip.delayMinutes ?? 0,
-      autoAssigned: trip.autoAssigned ?? false,
-    };
-  });
+      ...(trip.delay_minutes === null ? {} : { delayMinutes: trip.delay_minutes }),
+      autoAssigned: trip.auto_assigned,
+    }));
 
-  return NextResponse.json({
-    terminal: TERMINAL_NAMES[origin] ?? origin,
-    travelDay: day,
-    trips: result,
-    routes: ALL_ROUTES.filter((route) => route.originTerminalId === origin),
-  });
+    return NextResponse.json({
+      terminal: TERMINAL_NAMES[origin],
+      travelDay: day,
+      trips,
+      routes: ALL_ROUTES.filter((route) => route.originTerminalId === origin),
+    });
+  } catch (error) {
+    console.error("Could not load departures from PostgreSQL.", error);
+    return NextResponse.json(
+      { error: "Could not load departures. Please try again." },
+      { status: 500 }
+    );
+  }
 }

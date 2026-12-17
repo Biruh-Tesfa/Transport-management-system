@@ -29,12 +29,25 @@ Operational demo state is saved in browser `localStorage` and shared between tab
 - `POST /api/payo/webhook`
 - `POST /api/boarding/sync`
 
-The current API is an integration prototype with in-memory behavior. Production seat locking and state transitions require PostgreSQL 16 transactions, Payo credentials and SMS gateway credentials.
+Passenger departures and bookings use PostgreSQL. Booking creation reserves seats transactionally, creates a Payo order, and redirects the passenger to the returned payment URL. Only a verified Payo webhook with the expected amount can mark a booking paid. The other demo administration and driver authentication flows are not yet production-ready.
 
 ## Database
 
-The backend is designed for one PostgreSQL 16 database, `menaheriya_transport`; separate databases are not needed. `database/schema.sql` creates the tables and indexes for terminals, corridors/routes, users and access, vehicles and per-route queues, trip schedules, daily settings/rollover records, bookings/passengers, payments/refunds, audit logs, support, and notifications.
+The backend is designed for one PostgreSQL database, `menaheriya_transport`; separate databases are not needed. `database/schema.sql` creates the tables and indexes for terminals, corridors/routes, users and access, vehicles and per-route queues, trip schedules, daily settings/rollover records, bookings/passengers, payments/refunds, audit logs, support, and notifications.
 
 Create an empty database in your PostgreSQL provider, connect to it, then run `database/schema.sql` once. The script creates the schema objects in `public`; it does not create the database or insert terminal, route, user, or fleet seed records. Do not run it against an existing populated database as a migration.
 
-The application still uses browser-local demo data and its API routes are prototypes. Connecting PostgreSQL, adding migrations and transactional repositories, securing server-side role checks, seeding reference data, and scheduling the 18:00 `Africa/Addis_Ababa` daily rollover remain backend implementation work. The `daily_rollovers` table records idempotent job execution; it does not itself run the job.
+OTP is intentionally not part of passenger booking. `GET /api/trips` and `POST /api/bookings` read from PostgreSQL; booking creation uses the database fare, locks seats in a transaction, and creates a Payo order. `POST /api/payo/webhook` validates Payo's `x-pygate-signature` HMAC before recording approval/rejection. Approval is amount-checked and idempotent; late or mismatched approvals are not made boardable and are queued for refund review.
+
+Route administration reads and writes trips, vehicles, queues, and audit records through PostgreSQL. The driver sign-in flow remains demo-only; do not expose real passenger information on the driver page until authentication and per-driver authorization are implemented. The `daily_rollovers` table records idempotent job execution; it does not itself run the job.
+
+### Start the production database setup
+
+1. Create a PostgreSQL project at [Neon](https://neon.tech/) and choose a region close to the app host.
+2. In the Neon SQL Editor, run `database/schema.sql` against the new, empty database.
+3. Load route/terminal reference rows with `database/route-catalog.sql`. This uses the route catalog configured in `lib/data.ts` and creates no vehicles or trips. Confirm fares and distances before production use. To also load demo fleet and schedule records for testing, use `database/seed.sql` instead.
+4. Copy `.env.example` to `.env.local`. Paste Neon’s pooled connection string into `DATABASE_URL`. Keep `.env.local` private and never paste connection strings or credentials into chat or source control.
+5. Put the Payo project API key in server-only `PAYO_API_KEY`, and the separately issued webhook signing secret in `PAYO_WEBHOOK_SECRET`. Set both in local `.env.local` and the deployment host’s secret settings. Do not use a `NEXT_PUBLIC_` prefix for either value.
+6. In the Payo dashboard, subscribe to `payment.approved` and `payment.rejected`. After deployment, change the webhook URL to `https://<your-vercel-domain>/api/payo/webhook`; do not keep the temporary tunnel URL for production.
+
+Payo order creation uses `POST https://checkout.payment.et/api/v1/orders` with `x-api-key`, `amount`, `description`, `expiresInSeconds`, `items`, and booking ID metadata. The server validates the returned `orderId` and `paymentUrl` before redirecting. The webhook signature is checked against the raw request body with HMAC-SHA256 and the separate Payo signing secret. Never share API keys or signing secrets; rotate the signing secret if it has been exposed.

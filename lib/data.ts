@@ -1,10 +1,10 @@
 /**
  * Bahirdar terminal seed data.
  * All times are stored as EAT (UTC+3) hour/minute offsets from midnight.
- * The booking window opens at 18:00 EAT (12:00 LT evening) for the NEXT travel day.
+ * The booking window opens at 12:00 PM EAT (noon) for the NEXT travel day.
  * Passengers see Today and Tomorrow as the only two travel day choices.
  *
- * At 18:00 EAT (12LT), tomorrow trips are promoted to today and expired today
+ * At 12:00 PM EAT (noon), tomorrow trips are promoted to today and expired today
  * trips are removed. Admins schedule and assign vehicles for tomorrow.
  * On day-one (first setup) the admin assigns BOTH days.
  */

@@ -1,22 +1,223 @@
 import { NextResponse } from "next/server";
+import { verifyPayoWebhook } from "@/lib/server/payo";
+import { getPostgresPool } from "@/lib/server/db";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+type BookingRow = {
+  booking_id: string;
+  trip_id: string;
+  ticket_quantity: number;
+  total_etb: string;
+  status: string;
+  lock_expires_at: Date | null;
+};
 
 export async function POST(request: Request) {
-  const body = await request.json();
-  const cbeReference = String(body.cbeReference || "");
-  const amount = Number(body.amountEtb);
-  const quantity = Number(body.quantity);
-  const fare = Number(body.unitFareEtb);
-
-  if (!cbeReference) {
-    return NextResponse.json({ error:"CBE reference is required" }, { status:400 });
-  }
-  if (!Number.isFinite(amount) || !Number.isFinite(quantity) || !Number.isFinite(fare) || amount !== quantity * fare) {
-    return NextResponse.json({ status:"AMOUNT_MISMATCH", cbeReference }, { status:422 });
+  // Read raw body before parsing — HMAC must be verified over the exact bytes Payo signed.
+  let rawBody: string;
+  try {
+    rawBody = await request.text();
+  } catch {
+    return NextResponse.json({ error: "Could not read request body." }, { status: 400 });
   }
 
-  return NextResponse.json({
-    status:"PAID",
-    cbeReference,
-    certificateIssued:true,
-  });
+  // Verify signature first. Reject immediately if invalid.
+  const signatureHeader = request.headers.get("x-pygate-signature");
+  if (!verifyPayoWebhook(rawBody, signatureHeader)) {
+    console.warn("Payo webhook: signature verification failed.");
+    return NextResponse.json({ error: "Invalid signature." }, { status: 401 });
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+
+  if (!isRecord(payload)) {
+    return NextResponse.json({ error: "Unexpected payload shape." }, { status: 400 });
+  }
+
+  const { orderId, status, amount, metadata, extractedData } = payload;
+
+  if (typeof orderId !== "string" || !orderId.trim()) {
+    return NextResponse.json({ error: "orderId is required." }, { status: 400 });
+  }
+  if (status !== "APPROVED" && status !== "REJECTED") {
+    return NextResponse.json({ error: "status must be APPROVED or REJECTED." }, { status: 400 });
+  }
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
+    return NextResponse.json({ error: "Invalid amount." }, { status: 400 });
+  }
+
+  const bookingId =
+    isRecord(metadata) && typeof metadata.bookingId === "string"
+      ? metadata.bookingId
+      : null;
+
+  if (!bookingId) {
+    console.error("Payo webhook: bookingId missing from metadata.", { orderId });
+    return NextResponse.json({ error: "bookingId missing from metadata." }, { status: 422 });
+  }
+
+  const transactionRef =
+    isRecord(extractedData) && typeof extractedData.transactionRef === "string"
+      ? extractedData.transactionRef
+      : null;
+
+  const db = getPostgresPool();
+  const client = await db.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    // ── Idempotency: skip if we already processed this orderId ───────────────
+    const existing = await client.query<{ status: string }>(
+      `SELECT status FROM payment_transactions WHERE payo_order_id = $1 FOR UPDATE`,
+      [orderId]
+    );
+    if ((existing.rowCount ?? 0) > 0 && existing.rows[0].status !== "INITIATED") {
+      await client.query("ROLLBACK");
+      console.log("Payo webhook: duplicate event ignored.", { orderId, bookingId });
+      return NextResponse.json({ received: true, orderId, bookingId });
+    }
+
+    // ── Fetch the booking row (lock it) ──────────────────────────────────────
+    const bookingResult = await client.query<BookingRow>(
+      `SELECT booking_id, trip_id, ticket_quantity, total_etb, status, lock_expires_at
+       FROM bookings
+       WHERE booking_id = $1
+       FOR UPDATE`,
+      [bookingId]
+    );
+
+    if (bookingResult.rowCount === 0) {
+      await client.query("ROLLBACK");
+      console.error("Payo webhook: booking not found.", { orderId, bookingId });
+      // Still return 200 — Payo doesn't need to retry if the booking is gone.
+      return NextResponse.json({ received: true, orderId, bookingId });
+    }
+
+    const booking = bookingResult.rows[0];
+    const wasPending = booking.status === "PENDING_PAYMENT";
+
+    if (status === "APPROVED") {
+      const expectedTotal = Number(booking.total_etb);
+      const isLate =
+        booking.lock_expires_at !== null && booking.lock_expires_at.getTime() < Date.now();
+      const paymentStatus =
+        amount !== expectedTotal
+          ? "AMOUNT_MISMATCH"
+          : isLate
+            ? "LATE_CONFIRMED"
+            : "CONFIRMED";
+
+      // Update the payment_transactions row.
+      await client.query(
+        `UPDATE payment_transactions
+         SET status = $1,
+             provider_reference = $2,
+             webhook_verified_at = NOW()
+         WHERE payo_order_id = $3`,
+        [paymentStatus, transactionRef, orderId]
+      );
+
+      if (paymentStatus !== "CONFIRMED") {
+        // Don't make a mismatched/late payment boardable; restore seats only if they were still reserved.
+        const reason = paymentStatus === "AMOUNT_MISMATCH" ? "FARE_DIFFERENCE" : "LATE_PAYMENT";
+        console.warn("Payo webhook: approved payment needs review.", {
+          orderId,
+          bookingId,
+          expected: expectedTotal,
+          received: amount,
+          paymentStatus,
+          wasPending,
+        });
+        if (wasPending) {
+          await client.query(
+            `UPDATE bookings SET status = 'CANCELLED', updated_at = NOW() WHERE booking_id = $1`,
+            [bookingId]
+          );
+          await client.query(
+            `UPDATE trip_schedules
+             SET remaining_seats = remaining_seats + $1, updated_at = NOW()
+             WHERE trip_id = $2`,
+            [booking.ticket_quantity, booking.trip_id]
+          );
+        }
+        await client.query(
+          `INSERT INTO refunds (payment_id, booking_id, amount_etb, reason)
+           SELECT pt.payment_id, b.booking_id, b.total_etb, $2
+           FROM bookings b
+           JOIN payment_transactions pt ON pt.booking_id = b.booking_id AND pt.payo_order_id = $3
+           WHERE b.booking_id = $1
+             AND NOT EXISTS (
+               SELECT 1 FROM refunds r WHERE r.booking_id = b.booking_id AND r.reason = $2
+             )`,
+          [bookingId, reason, orderId]
+        );
+      } else {
+        // Amount matches and payment is on time — confirm the booking.
+        if (wasPending) {
+          await client.query(
+            `UPDATE bookings
+             SET status = 'PAID', updated_at = NOW()
+             WHERE booking_id = $1`,
+            [bookingId]
+          );
+
+          // If remaining_seats just hit 0, mark the trip FULL.
+          await client.query(
+            `UPDATE trip_schedules
+             SET status = CASE WHEN remaining_seats = 0 THEN 'FULL' ELSE status END,
+                 updated_at = NOW()
+             WHERE trip_id = $1`,
+            [booking.trip_id]
+          );
+        }
+
+        console.log("Payo webhook: booking confirmed.", { orderId, bookingId, wasPending });
+      }
+    } else {
+      // REJECTED — cancel the booking and restore seats (only if still pending).
+      await client.query(
+        `UPDATE payment_transactions
+         SET status = 'FAILED', webhook_verified_at = NOW()
+         WHERE payo_order_id = $1`,
+        [orderId]
+      );
+      if (wasPending) {
+        await client.query(
+          `UPDATE bookings
+           SET status = 'CANCELLED', updated_at = NOW()
+           WHERE booking_id = $1`,
+          [bookingId]
+        );
+        await client.query(
+          `UPDATE trip_schedules
+           SET remaining_seats = remaining_seats + $1, updated_at = NOW()
+           WHERE trip_id = $2`,
+          [booking.ticket_quantity, booking.trip_id]
+        );
+      }
+
+      console.log("Payo webhook: payment rejected, booking cancelled.", { orderId, bookingId, wasPending });
+    }
+
+    await client.query("COMMIT");
+
+    // Always 200 — Payo retries on any non-2xx.
+    return NextResponse.json({ received: true, orderId, bookingId });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Payo webhook: DB error.", error);
+    // Return 500 so Payo retries — the transaction was rolled back so no partial state.
+    return NextResponse.json({ error: "Internal error." }, { status: 500 });
+  } finally {
+    client.release();
+  }
 }

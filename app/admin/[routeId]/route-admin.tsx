@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useStore } from "@/lib/store";
+import { type AdminTrip, type AdminVehicle } from "@/lib/store";
 import { formatTime, getRoute, TERMINAL_NAMES, type VehicleType } from "@/lib/data";
 import type { TripStatus } from "@/lib/data";
 import DemoLogoutButton from "@/app/components/demo-logout-button";
@@ -13,11 +13,150 @@ import {
   useDemoSuperAdminSession,
 } from "@/lib/super-admin-session";
 
+type ApiTrip = AdminTrip & { travelDay: "today" | "tomorrow" };
+
+type AdminApiResponse = {
+  error?: string;
+  trips?: Array<{
+    trip_id: string; vehicle_id: string | null; departure_at: string;
+    fare_etb: string; total_seats: number; remaining_seats: number;
+    status: TripStatus; delay_minutes: number | null; auto_assigned: boolean;
+    plate_number: string | null; vehicle_type: VehicleType | null;
+    seat_capacity: number | null; mahberat_name: string | null;
+  }>;
+  queue?: Array<{
+    vehicle_id: string; queue_position: number; status: string;
+    plate_number: string; vehicle_type: VehicleType; seat_capacity: number;
+    mahberat_name: string; driver_name: string | null; driver_phone: string | null;
+  }>;
+  audit?: Array<{ audit_id: string; actor_label: string; action: string; created_at: string }>;
+};
+
+async function readApiResponse(response: Response) {
+  const text = await response.text();
+  let data: AdminApiResponse = {};
+  if (text) {
+    try {
+      data = JSON.parse(text) as AdminApiResponse;
+    } catch {
+      throw new Error(`Server returned an invalid response (${response.status}).`);
+    }
+  }
+  if (!response.ok) {
+    throw new Error(data.error || `Request failed (${response.status}).`);
+  }
+  if (!text) throw new Error(`Server returned an empty response (${response.status}).`);
+  return data;
+}
+
 function periodFor(h: number): string {
   if (h >= 1 && h <= 11)  return "ጠዋት";
   if (h >= 12 && h <= 17) return "ቀን";
   if (h >= 18 && h <= 21) return "ማታ";
   return "ሌሊት";
+}
+
+function ethiopiaDateParts(now: Date) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Africa/Addis_Ababa",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const getPart = (type: Intl.DateTimeFormatPartTypes) => {
+    const value = parts.find((part) => part.type === type)?.value;
+    if (!value) throw new Error(`Could not determine Ethiopia ${type}.`);
+    return Number(value);
+  };
+  return {
+    year: getPart("year"),
+    month: getPart("month"),
+    day: getPart("day"),
+    hour: getPart("hour"),
+  };
+}
+
+function travelDate(day: "today" | "tomorrow", now: Date): Date {
+  const local = ethiopiaDateParts(now);
+  const date = new Date(Date.UTC(local.year, local.month - 1, local.day));
+  // Roll over at 12:00 PM (noon) Ethiopia local time.
+  if (local.hour < 12) date.setUTCDate(date.getUTCDate() - 1);
+  date.setUTCDate(date.getUTCDate() + 1 + (day === "tomorrow" ? 1 : 0));
+  return date;
+}
+
+function defaultDepartureHour(day: "today" | "tomorrow"): number | null {
+  const now = new Date();
+  const local = ethiopiaDateParts(now);
+  const calendarDate = Date.UTC(local.year, local.month - 1, local.day);
+  if (travelDate(day, now).getTime() > calendarDate) return 6;
+  return local.hour < 23 ? local.hour + 1 : null;
+}
+
+type AdminDashboardData = {
+  trips: ApiTrip[];
+  vehicles: AdminVehicle[];
+  audit: NonNullable<AdminApiResponse["audit"]>;
+};
+
+async function loadAdminData(routeId: string, corridorId: string): Promise<AdminDashboardData> {
+  const [todayRes, tomorrowRes, queueRes, auditRes] = await Promise.all([
+    fetch(`/api/admin/trips?routeId=${encodeURIComponent(routeId)}&day=today`, { cache: "no-store" }),
+    fetch(`/api/admin/trips?routeId=${encodeURIComponent(routeId)}&day=tomorrow`, { cache: "no-store" }),
+    fetch(`/api/admin/queue/${encodeURIComponent(routeId)}`, { cache: "no-store" }),
+    fetch(`/api/admin/audit/${encodeURIComponent(routeId)}`, { cache: "no-store" }),
+  ]);
+  const [todayJson, tomorrowJson, queueJson, auditJson] = await Promise.all([
+    readApiResponse(todayRes), readApiResponse(tomorrowRes),
+    readApiResponse(queueRes), readApiResponse(auditRes),
+  ]);
+  const mapTrip = (row: NonNullable<AdminApiResponse["trips"]>[number], travelDay: "today" | "tomorrow"): ApiTrip => {
+    const date = new Date(row.departure_at);
+    const hour = Number(new Intl.DateTimeFormat("en-US", {
+      timeZone: "Africa/Addis_Ababa", hour: "2-digit", hourCycle: "h23",
+    }).format(date));
+    const minute = Number(new Intl.DateTimeFormat("en-US", {
+      timeZone: "Africa/Addis_Ababa", minute: "2-digit",
+    }).format(date));
+    return {
+      tripId: row.trip_id,
+      routeId,
+      vehicleId: row.vehicle_id,
+      travelDay,
+      launchHour: hour,
+      launchMinute: minute,
+      periodLabel: periodFor(hour),
+      fareEtb: Number(row.fare_etb),
+      totalSeats: row.total_seats,
+      remainingSeats: row.remaining_seats,
+      paidSeats: row.total_seats - row.remaining_seats,
+      lockedSeats: 0,
+      status: row.status,
+      delayMinutes: row.delay_minutes ?? undefined,
+      autoAssigned: row.auto_assigned,
+    };
+  };
+  return {
+    trips: [
+      ...(todayJson.trips ?? []).map((row) => mapTrip(row, "today")),
+      ...(tomorrowJson.trips ?? []).map((row) => mapTrip(row, "tomorrow")),
+    ],
+    vehicles: (queueJson.queue ?? []).map((row): AdminVehicle => ({
+      vehicleId: row.vehicle_id,
+      corridorId,
+      plateNumber: row.plate_number,
+      type: row.vehicle_type,
+      seatCapacity: row.seat_capacity,
+      mahberat: row.mahberat_name,
+      queueStatus: row.status as AdminVehicle["queueStatus"],
+      queuePosition: row.queue_position,
+      driverName: row.driver_name ?? undefined,
+      driverPhone: row.driver_phone ?? undefined,
+    })),
+    audit: auditJson.audit ?? [],
+  };
 }
 
 function statusClass(s: TripStatus) {
@@ -40,8 +179,6 @@ type ModalKind =
 
 export default function RouteAdminClient({ routeId }: { routeId: string }) {
   const route = getRoute(routeId);
-  const store = useStore();
-  const { trips, audit } = store;
   const router = useRouter();
 
   const adminSession = useDemoAdminSession();
@@ -72,6 +209,33 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
   const [newDriverName, setNewDriverName] = useState("");
   const [newDriverPhone, setNewDriverPhone] = useState("");
   const [driverAgreed, setDriverAgreed] = useState(false);
+  const [trips, setTrips] = useState<ApiTrip[]>([]);
+  const [routeVehicles, setRouteVehicles] = useState<AdminVehicle[]>([]);
+  const [apiAudit, setApiAudit] = useState<Array<{ audit_id: string; actor_label: string; action: string; created_at: string }>>([]);
+
+  const reloadAdminData = async () => {
+    const data = await loadAdminData(routeId, route?.corridorId ?? "");
+    setTrips(data.trips);
+    setRouteVehicles(data.vehicles);
+    setApiAudit(data.audit);
+  };
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const data = await loadAdminData(routeId, route?.corridorId ?? "");
+        if (!active) return;
+        setTrips(data.trips);
+        setRouteVehicles(data.vehicles);
+        setApiAudit(data.audit);
+      } catch (error) {
+        if (active) setFlashError(error instanceof Error ? error.message : "Could not load admin data.");
+      }
+    };
+    void load();
+    return () => { active = false; };
+  }, [routeId, route?.corridorId]);
 
   useEffect(() => {
     if (adminAccess || superAdminAccess) return;
@@ -110,7 +274,6 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
   const tomorrowTrips  = routeTrips.filter((t) => t.travelDay === "tomorrow");
   const displayTrips   = activeTab === "today" ? todayTrips : tomorrowTrips;
 
-  const routeVehicles = store.getRouteVehicles(routeId);
   const queuedVehicles = routeVehicles
     .filter((v) => v.queueStatus === "WAITING" && !v.removedFromQueue)
     .sort((a, b) => a.queuePosition - b.queuePosition);
@@ -119,17 +282,19 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
     (vehicle) => vehicle.queueStatus === "OFF_QUEUE" && !vehicle.removedFromQueue
   );
 
-  const routeAudit = audit.filter(
-    (a) =>
-      a.terminalId === route.originTerminalId &&
-      (a.routeLabel === route.name ||
-        a.routeLabel === "SUPERVISOR" ||
-        a.routeLabel === "TERMINAL SUPPORT")
-  );
 
   // ── handlers ───────────────────────────────────────────────────────────────
 
-  const handleAddVehicle = () => {
+  const apiRequest = async (url: string, method: "POST" | "PATCH" | "DELETE", body: Record<string, unknown>) => {
+    const response = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return readApiResponse(response);
+  };
+
+  const handleAddVehicle = async () => {
     const capacity = Number.parseInt(newCapacity, 10);
     if (!driverAgreed) {
       showErr("Call the driver outside the app and record a vehicle only after they agree.");
@@ -140,21 +305,20 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
       return;
     }
 
-    const error = store.addVehicle(
-      {
+    try {
+      await apiRequest("/api/admin/vehicles", "POST", {
         plateNumber: newPlate.trim().toUpperCase(),
         type: newType,
         seatCapacity: capacity,
-        mahberat: newMahberat.trim(),
-        queueStatus: "OFF_QUEUE",
+        mahberatName: newMahberat.trim(),
         driverName: newDriverName.trim(),
         driverPhone: newDriverPhone.trim(),
-      },
-      routeId,
-      actorName
-    );
-    if (error) {
-      showErr(error);
+        routeId,
+        terminalId: route?.originTerminalId,
+        actorLabel: actorName,
+      });
+    } catch (error) {
+      showErr(error instanceof Error ? error.message : "Could not add vehicle.");
       return;
     }
 
@@ -167,72 +331,134 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
     setNewCapacity("45");
     setNewMahberat("");
     setDriverAgreed(false);
+    await reloadAdminData();
   };
 
-  const handleQueueVehicle = (vehicleId: string) => {
-    const error = store.addVehicleToQueue(routeId, vehicleId, actorName);
-    if (error) {
-      showErr(error);
+  const handleQueueVehicle = async (vehicleId: string) => {
+    try {
+      await apiRequest(`/api/admin/vehicles/${encodeURIComponent(vehicleId)}/queue`, "POST", {
+        routeId,
+        terminalId: route?.originTerminalId,
+        actorLabel: actorName,
+      });
+      await reloadAdminData();
+    } catch (error) {
+      showErr(error instanceof Error ? error.message : "Could not add vehicle to queue.");
       return;
     }
     showOk("Driver added to the end of this terminal's queue. Assign a departure next.");
   };
 
-  const handleAssign = () => {
+  const handleAssign = async () => {
     if (modal?.kind !== "assign" || !assignVehicleId) return;
     const fare = parseFloat(assignFare);
     if (!fare || fare <= 0) { showErr("Enter a valid fare."); return; }
-    const err = store.assignVehicle(modal.tripId, assignVehicleId, fare, actorName);
-    if (err) { showErr(err); return; }
+    try {
+      await apiRequest(`/api/admin/trips/${encodeURIComponent(modal.tripId)}/assign`, "POST", {
+        vehicleId: assignVehicleId, fareEtb: fare,
+        terminalId: route?.originTerminalId, actorLabel: actorName,
+      });
+      await reloadAdminData();
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not assign vehicle."); return; }
     const v = routeVehicles.find((x) => x.vehicleId === assignVehicleId);
     showOk(`${v?.plateNumber} assigned. Trip is now OPEN for booking.`);
     setModal(null); setAssignVehicleId(""); setAssignFare("");
   };
 
-  const handleAddTrip = () => {
+  const handleAddTrip = async () => {
     if (modal?.kind !== "addTrip") return;
+    const travelDay = modal.travelDay;
     const h = parseInt(newHour, 10);
     const m = parseInt(newMinute, 10);
     if (isNaN(h) || h < 0 || h > 23 || isNaN(m) || m < 0 || m > 59) { showErr("Enter a valid time."); return; }
-    store.addTripForRoute(routeId, modal.travelDay, h, m, periodFor(h), actorName);
-    showOk(`Trip slot added for ${formatTime(h, m)} (${modal.travelDay}). Assign a vehicle to open it.`);
+    try {
+      const now = new Date();
+      const localDate = travelDate(travelDay, now);
+      const departure = new Date(Date.UTC(
+        localDate.getUTCFullYear(),
+        localDate.getUTCMonth(),
+        localDate.getUTCDate(),
+        h - 3,
+        m
+      ));
+      if (departure <= now) {
+        showErr("That departure time has passed. Choose a future time or schedule it for tomorrow.");
+        return;
+      }
+      await apiRequest("/api/admin/trips", "POST", {
+        routeId, departureAt: departure.toISOString(), fareEtb: route.defaultFareBus,
+        terminalId: route?.originTerminalId, actorLabel: actorName,
+      });
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not add trip."); return; }
+    showOk(`Trip slot added for ${formatTime(h, m)} (${travelDay}). Assign a vehicle to open it.`);
     setModal(null); setNewHour("6"); setNewMinute("0");
+    try {
+      await reloadAdminData();
+    } catch (error) {
+      showErr(`Departure created, but the list could not refresh: ${error instanceof Error ? error.message : "Unknown error."}`);
+    }
   };
 
-  const handleSwap = () => {
+  const handleSwap = async () => {
     if (modal?.kind !== "swap" || !swapVehicleId) return;
-    const err = store.swapVehicle(modal.tripId, swapVehicleId, swapReason, actorName);
-    if (err) { showErr(err); return; }
+    try {
+      await apiRequest(`/api/admin/trips/${encodeURIComponent(modal.tripId)}/swap`, "POST", {
+        newVehicleId: swapVehicleId, reason: swapReason,
+        terminalId: route?.originTerminalId, actorLabel: actorName,
+      });
+      await reloadAdminData();
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not swap vehicle."); return; }
     showOk(`Swap done. SMS alerts queued.`);
     setModal(null); setSwapVehicleId(""); setSwapReason("BREAKDOWN");
   };
 
-  const handleDelay = () => {
+  const handleDelay = async () => {
     if (modal?.kind !== "delay") return;
     const mins = parseInt(delayMin, 10);
     if (!mins || mins < 1) { showErr("Enter a valid delay."); return; }
-    store.setDelay(modal.tripId, mins, actorName);
+    try {
+      await apiRequest(`/api/admin/trips/${encodeURIComponent(modal.tripId)}/delay`, "POST", {
+        delayMinutes: mins, terminalId: route?.originTerminalId, actorLabel: actorName,
+      });
+      await reloadAdminData();
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not set delay."); return; }
     showOk(`Delay set. SMS dispatched.`);
     setModal(null);
   };
 
-  const handleCancel = () => {
+  const handleCancel = async () => {
     if (modal?.kind !== "cancel" || !cancelReason.trim()) return;
-    store.cancelTrip(modal.tripId, cancelReason, actorName);
+    try {
+      await apiRequest(`/api/admin/trips/${encodeURIComponent(modal.tripId)}/cancel`, "POST", {
+        reason: cancelReason, terminalId: route?.originTerminalId, actorLabel: actorName,
+      });
+      await reloadAdminData();
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not cancel trip."); return; }
     showOk(`Trip cancelled. Auto-refunds queued.`);
     setModal(null); setCancelReason("");
   };
 
-  const handleWalkin = () => {
+  const handleWalkin = async () => {
     if (!walkinTripId || !walkinName.trim() || !walkinPhone.trim()) return;
-    const err = store.issueWalkinTicket(walkinTripId, walkinName, walkinPhone, walkinQty, actorName);
-    if (err) { showErr(err); return; }
+    try {
+      await apiRequest("/api/admin/walkin", "POST", {
+        tripId: walkinTripId, buyerName: walkinName, buyerPhone: walkinPhone,
+        passengerNames: [walkinName.trim()], quantity: walkinQty,
+        terminalId: route?.originTerminalId, actorLabel: actorName,
+      });
+      await reloadAdminData();
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not issue ticket."); return; }
     showOk(`Walk-in ticket issued for ${walkinName}.`);
     setModal(null); setWalkinName(""); setWalkinPhone(""); setWalkinQty(1); setWalkinTripId("");
   };
 
-  const handleRemoveTrip = (tripId: string) => {
-    store.removeTripSlot(tripId, actorName);
+  const handleRemoveTrip = async (tripId: string) => {
+    try {
+      await apiRequest(`/api/admin/trips/${encodeURIComponent(tripId)}`, "DELETE", {
+        terminalId: route?.originTerminalId, actorLabel: actorName,
+      });
+      await reloadAdminData();
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not remove trip."); return; }
     showOk("Trip slot removed and vehicle returned to queue.");
   };
 
@@ -284,7 +510,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
 
         <div className="metric-grid">
           <div className="metric-card">
-            <span>Today's vehicles</span>
+            <span>Today&apos;s vehicles</span>
             <strong>{todayTrips.filter((t) => t.vehicleId && t.status !== "CANCELLED").length}</strong>
             <em>{todayTrips.reduce((s, t) => s + (t.vehicleId ? t.totalSeats : 0), 0)} total seats</em>
           </div>
@@ -294,7 +520,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
             <em>{todayTrips.filter((t) => t.status === "DELAYED").length} delayed</em>
           </div>
           <div className="metric-card">
-            <span>Tomorrow's vehicles</span>
+            <span>Tomorrow&apos;s vehicles</span>
             <strong>{tomorrowTrips.filter((t) => t.vehicleId && t.status !== "CANCELLED").length}</strong>
             <em style={{ color: tomorrowTrips.filter((t) => !t.vehicleId).length > 0 ? "#a33e3e" : "#289167" }}>
               {tomorrowTrips.filter((t) => !t.vehicleId).length} unassigned
@@ -318,7 +544,16 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
               </button>
             );
           })}
-          <button className="primary-small" style={{ marginLeft:"auto" }} onClick={() => setModal({ kind:"addTrip", travelDay:activeTab })}>
+          <button className="primary-small" style={{ marginLeft:"auto" }} onClick={() => {
+            const hour = defaultDepartureHour(activeTab);
+            if (hour === null) {
+              showErr("No future departure hour remains today. Choose Tomorrow instead.");
+              return;
+            }
+            setNewHour(String(hour));
+            setNewMinute("0");
+            setModal({ kind:"addTrip", travelDay:activeTab });
+          }}>
             + Add {activeTab === "today" ? "today's" : "tomorrow's"} departure
           </button>
         </div>
@@ -427,9 +662,9 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                         <span style={{ fontSize:9,color:"#6b7280",display:"block" }}>{v.mahberat}</span>
                       </div>
                       <div className="queue-actions">
-                        <button className="icon-small" aria-label={`Move ${v.plateNumber} up`} disabled={idx === 0} onClick={() => store.moveVehicleUp(routeId, v.vehicleId, actorName)}>↑</button>
-                        <button className="icon-small" aria-label={`Move ${v.plateNumber} down`} disabled={idx === queuedVehicles.length - 1} onClick={() => store.moveVehicleDown(routeId, v.vehicleId, actorName)}>↓</button>
-                        <button className="icon-small" title="Maintenance hold" onClick={() => store.setMaintenance(routeId, v.vehicleId, actorName)} style={{ color: "#a33e3e" }}>⚠</button>
+                        <button className="icon-small" aria-label={`Move ${v.plateNumber} up`} disabled={idx === 0} onClick={async () => { try { await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"MOVE_UP", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName }); await reloadAdminData(); } catch (error) { showErr(error instanceof Error ? error.message : "Could not move vehicle."); } }}>↑</button>
+                        <button className="icon-small" aria-label={`Move ${v.plateNumber} down`} disabled={idx === queuedVehicles.length - 1} onClick={async () => { try { await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"MOVE_DOWN", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName }); await reloadAdminData(); } catch (error) { showErr(error instanceof Error ? error.message : "Could not move vehicle."); } }}>↓</button>
+                        <button className="icon-small" title="Maintenance hold" onClick={async () => { try { await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"SET_MAINTENANCE", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName }); await reloadAdminData(); } catch (error) { showErr(error instanceof Error ? error.message : "Could not set maintenance."); } }} style={{ color: "#a33e3e" }}>⚠</button>
                       </div>
                     </div>
                   ))
@@ -461,7 +696,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                     <strong>{vehicle.plateNumber}</strong>
                     <span>Maintenance · {vehicle.type === "BUS" ? "Bus" : "Minibus"} · {vehicle.seatCapacity} seats</span>
                   </div>
-                  <button className="checkin-button" onClick={() => store.clearMaintenance(routeId, vehicle.vehicleId, actorName)}>Return to queue</button>
+                  <button className="checkin-button" onClick={async () => { try { await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"CLEAR_MAINTENANCE", vehicleId:vehicle.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName }); await reloadAdminData(); } catch (error) { showErr(error instanceof Error ? error.message : "Could not clear maintenance."); } }}>Return to queue</button>
                 </div>
               ))}
             </section>
@@ -469,12 +704,12 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
             <section className="panel" style={{ marginTop:12 }}>
               <div className="panel-head-row"><h2>Route audit log</h2></div>
               <div className="audit-list">
-                {routeAudit.slice(0, 10).map((a) => (
-                  <div className="audit-row" key={a.id}>
+                {apiAudit.slice(0, 10).map((a) => (
+                  <div className="audit-row" key={a.audit_id}>
                     <i />
                     <div>
                       <strong style={{ fontSize:11 }}>{a.action}</strong>
-                      <span style={{ fontSize:10,color:"#9299a7" }}>{a.actor} · {a.time}</span>
+                      <span style={{ fontSize:10,color:"#9299a7" }}>{a.actor_label} · {new Date(a.created_at).toLocaleString("en-ET")}</span>
                     </div>
                   </div>
                 ))}

@@ -51,6 +51,7 @@ CREATE TABLE corridors (
 
 CREATE TABLE routes (
   route_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  public_code VARCHAR(60) UNIQUE,
   corridor_id UUID NOT NULL REFERENCES corridors(corridor_id),
   origin_terminal_id UUID NOT NULL REFERENCES terminals(terminal_id),
   destination_terminal_id UUID NOT NULL REFERENCES terminals(terminal_id),
@@ -106,7 +107,7 @@ CREATE TABLE user_route_access (
 CREATE TABLE terminal_settings (
   terminal_id UUID PRIMARY KEY REFERENCES terminals(terminal_id) ON DELETE CASCADE,
   time_zone TEXT NOT NULL DEFAULT 'Africa/Addis_Ababa',
-  service_day_rollover_time TIME NOT NULL DEFAULT '18:00:00',
+  service_day_rollover_time TIME NOT NULL DEFAULT '12:00:00',
   base_lock_seconds INTEGER NOT NULL DEFAULT 300 CHECK (base_lock_seconds BETWEEN 90 AND 900),
   scarcity_threshold_seats INTEGER NOT NULL DEFAULT 3 CHECK (scarcity_threshold_seats >= 0),
   scarcity_lock_seconds INTEGER NOT NULL DEFAULT 180 CHECK (scarcity_lock_seconds BETWEEN 90 AND 900),
@@ -143,6 +144,7 @@ CREATE TABLE daily_rollovers (
 
 CREATE TABLE vehicles (
   vehicle_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  public_code VARCHAR(40) UNIQUE,
   corridor_id UUID NOT NULL REFERENCES corridors(corridor_id),
   home_terminal_id UUID REFERENCES terminals(terminal_id),
   plate_number VARCHAR(25) NOT NULL UNIQUE,
@@ -172,6 +174,7 @@ CREATE TABLE vehicle_queue (
 
 CREATE TABLE trip_schedules (
   trip_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  public_code VARCHAR(40) UNIQUE,
   route_id UUID NOT NULL REFERENCES routes(route_id),
   vehicle_id UUID REFERENCES vehicles(vehicle_id),
   departure_at TIMESTAMPTZ NOT NULL,
@@ -196,12 +199,13 @@ CREATE TABLE trip_schedules (
   CHECK (booking_opens_at IS NULL OR booking_closes_at IS NULL OR booking_closes_at > booking_opens_at)
 );
 
+-- ✅ CREATED (via payo_tables.sql)
 CREATE TABLE bookings (
   booking_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  request_key UUID UNIQUE,
   trip_id UUID NOT NULL REFERENCES trip_schedules(trip_id),
   buyer_name VARCHAR(120) NOT NULL,
   buyer_phone VARCHAR(30) NOT NULL,
-  otp_verified BOOLEAN NOT NULL DEFAULT FALSE,
   ticket_quantity INTEGER NOT NULL CHECK (ticket_quantity BETWEEN 1 AND 4),
   unit_fare_etb NUMERIC(10, 2) NOT NULL CHECK (unit_fare_etb >= 0),
   total_etb NUMERIC(10, 2) NOT NULL CHECK (total_etb >= 0),
@@ -210,6 +214,7 @@ CREATE TABLE bookings (
   certificate_code VARCHAR(12) UNIQUE,
   qr_token_hash TEXT UNIQUE,
   lock_expires_at TIMESTAMPTZ,
+  payo_order_id VARCHAR(120) UNIQUE,
   created_by_user_id UUID REFERENCES users(user_id),
   status booking_status NOT NULL DEFAULT 'PENDING_PAYMENT',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -217,6 +222,7 @@ CREATE TABLE bookings (
   CHECK (total_etb = unit_fare_etb * ticket_quantity)
 );
 
+-- ✅ CREATED (via payo_tables.sql)
 CREATE TABLE booking_passengers (
   passenger_entry_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   booking_id UUID NOT NULL REFERENCES bookings(booking_id) ON DELETE CASCADE,
@@ -227,11 +233,14 @@ CREATE TABLE booking_passengers (
   device_id VARCHAR(120)
 );
 
+-- ✅ CREATED (via payo_tables.sql)
 CREATE TABLE payment_transactions (
   payment_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   booking_id UUID NOT NULL REFERENCES bookings(booking_id),
   gateway VARCHAR(30) NOT NULL DEFAULT 'PAYO_CBE',
+  payo_order_id VARCHAR(120),
   provider_reference VARCHAR(100) UNIQUE,
+  checkout_url TEXT,
   amount_etb NUMERIC(10, 2) NOT NULL CHECK (amount_etb >= 0),
   status payment_status NOT NULL DEFAULT 'INITIATED',
   webhook_event_id VARCHAR(120) UNIQUE,
@@ -239,6 +248,7 @@ CREATE TABLE payment_transactions (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- ✅ CREATED (via payo_tables.sql)
 CREATE TABLE refunds (
   refund_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   payment_id UUID REFERENCES payment_transactions(payment_id),
@@ -252,6 +262,7 @@ CREATE TABLE refunds (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- ✅ CREATED (via admin_tables.sql)
 CREATE TABLE trip_transfer_logs (
   transfer_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   trip_id UUID NOT NULL REFERENCES trip_schedules(trip_id),
@@ -264,6 +275,7 @@ CREATE TABLE trip_transfer_logs (
   CHECK (old_vehicle_id IS NULL OR old_vehicle_id <> new_vehicle_id)
 );
 
+-- ✅ CREATED (via admin_tables.sql)
 CREATE TABLE audit_logs (
   audit_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   terminal_id UUID REFERENCES terminals(terminal_id),
@@ -328,7 +340,9 @@ CREATE UNIQUE INDEX uq_trip_route_departure
   WHERE status <> 'CANCELLED';
 CREATE INDEX idx_booking_phone_trip ON bookings(buyer_phone, trip_id);
 CREATE INDEX idx_booking_lock_expiry ON bookings(lock_expires_at) WHERE status = 'PENDING_PAYMENT';
+CREATE INDEX idx_bookings_payo_order ON bookings(payo_order_id);
 CREATE INDEX idx_payment_booking_created ON payment_transactions(booking_id, created_at DESC);
+CREATE INDEX idx_payment_payo_order ON payment_transactions(payo_order_id);
 CREATE INDEX idx_audit_terminal_created ON audit_logs(terminal_id, created_at DESC);
 CREATE INDEX idx_support_threads_terminal_updated ON support_threads(terminal_id, updated_at DESC);
 CREATE INDEX idx_support_messages_thread_created ON support_messages(thread_id, created_at);

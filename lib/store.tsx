@@ -163,7 +163,8 @@ function getEthiopiaServiceDate(now: Date): string {
   const day = Number(getPart("day"));
   const hour = Number(getPart("hour"));
   const serviceDay = new Date(Date.UTC(year, month - 1, day));
-  if (hour < 18) serviceDay.setUTCDate(serviceDay.getUTCDate() - 1);
+  // Roll over at 12:00 PM (noon) Ethiopia local time.
+  if (hour < 12) serviceDay.setUTCDate(serviceDay.getUTCDate() - 1);
   return serviceDay.toISOString().slice(0, 10);
 }
 
@@ -292,6 +293,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
   const [serviceDate, setServiceDate] = useState<string | null>(null);
   const serviceDateRef = useRef<string | null>(null);
+  const tripsRef = useRef(trips);
   const [hydrated, setHydrated] = useState(false);
   const [storageReady, setStorageReady] = useState(false);
   const persistenceError = useSyncExternalStore(
@@ -372,6 +374,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [applySnapshot]);
 
   useEffect(() => {
+    tripsRef.current = trips;
+  }, [trips]);
+
+  useEffect(() => {
     if (!hydrated || !storageReady || serviceDate === null) return;
     try {
       writeDemoState({
@@ -398,21 +404,97 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     if (currentServiceDate === serviceDateRef.current) return;
 
-    serviceDateRef.current = currentServiceDate;
-    setServiceDate(currentServiceDate);
-    const promotedTrips = trips
+    const currentTrips = tripsRef.current;
+    const promotedTrips = currentTrips
       .filter((trip) => trip.travelDay === "tomorrow")
       .map((trip) => ({
         ...trip,
         travelDay: "today" as const,
         autoAssigned: true,
       }));
-    const expiredTrips = trips.filter((trip) => trip.travelDay === "today");
+    const expiredTrips = currentTrips.filter((trip) => trip.travelDay === "today");
+
+    serviceDateRef.current = currentServiceDate;
+    setServiceDate(currentServiceDate);
     setTrips(promotedTrips);
+
+    // After the day ends, vehicles that completed today's trips should be queued
+    // at their parallel (reverse-direction) terminal for the next service.
+    if (expiredTrips.length > 0) {
+      setRouteQueues((previous) => {
+        let next = previous;
+        for (const trip of expiredTrips) {
+          if (!trip.vehicleId) continue;
+          const route = getRoute(trip.routeId);
+          if (!route) continue;
+          const reverseRoute = ALL_ROUTES.find(
+            (candidate) =>
+              candidate.corridorId === route.corridorId &&
+              candidate.originTerminalId === route.destinationTerminalId &&
+              candidate.destinationTerminalId === route.originTerminalId
+          );
+
+          const sourceRouteId = trip.routeId;
+          const targetRouteId = reverseRoute?.routeId ?? sourceRouteId;
+
+          const ensureCloned = () => {
+            if (next === previous) next = { ...previous };
+          };
+
+          // Remove/clear assignment from the source route queue.
+          const sourceQueue = (next === previous ? previous[sourceRouteId] : next[sourceRouteId]) ?? previous[sourceRouteId];
+          if (sourceQueue && sourceQueue.statusByVehicleId[trip.vehicleId] === "ASSIGNED") {
+            ensureCloned();
+            const currentSource = next[sourceRouteId];
+            next[sourceRouteId] = {
+              ...currentSource,
+              order: currentSource.order.filter((id) => id !== trip.vehicleId),
+              statusByVehicleId: {
+                ...currentSource.statusByVehicleId,
+                [trip.vehicleId]: targetRouteId === sourceRouteId ? "WAITING" : "OFF_QUEUE",
+              },
+            };
+          }
+
+          // Add to the parallel terminal's route queue (end of waiting line).
+          const targetQueue = (next === previous ? previous[targetRouteId] : next[targetRouteId]) ?? previous[targetRouteId];
+          if (targetQueue) {
+            const targetStatus = targetQueue.statusByVehicleId[trip.vehicleId];
+            // Only auto-queue if not already waiting/assigned/maintenance on target.
+            if (targetStatus !== "WAITING" && targetStatus !== "ASSIGNED" && targetStatus !== "MAINTENANCE") {
+              ensureCloned();
+              const currentTarget = next[targetRouteId];
+              next[targetRouteId] = {
+                ...currentTarget,
+                order: [...currentTarget.order.filter((id) => id !== trip.vehicleId), trip.vehicleId],
+                statusByVehicleId: {
+                  ...currentTarget.statusByVehicleId,
+                  [trip.vehicleId]: "WAITING",
+                },
+              };
+            } else if (targetStatus === "ASSIGNED") {
+              // Shouldn't happen for an expired trip, but release it to waiting.
+              ensureCloned();
+              const currentTarget = next[targetRouteId];
+              next[targetRouteId] = {
+                ...currentTarget,
+                order: [...currentTarget.order.filter((id) => id !== trip.vehicleId), trip.vehicleId],
+                statusByVehicleId: {
+                  ...currentTarget.statusByVehicleId,
+                  [trip.vehicleId]: "WAITING",
+                },
+              };
+            }
+          }
+        }
+        return next;
+      });
+    }
 
     const affectedRouteIds = new Set(
       [...promotedTrips, ...expiredTrips].map((trip) => trip.routeId)
     );
+    if (affectedRouteIds.size === 0) return;
     const rolloverTime = nowStr();
     setAudit((previous) => [
       ...Array.from(affectedRouteIds, (routeId, index) => {
@@ -434,7 +516,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }),
       ...previous,
     ]);
-  }, [trips]);
+  }, []);
 
   useEffect(() => {
     if (!hydrated || !storageReady) return;
