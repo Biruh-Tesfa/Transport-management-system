@@ -163,7 +163,7 @@ export async function POST(request: Request) {
        JOIN routes r ON r.route_id = t.route_id
        LEFT JOIN vehicles v ON v.vehicle_id = t.vehicle_id
        WHERE t.trip_id = $1
-       FOR UPDATE`,
+       FOR UPDATE OF t`,
       [tripId]
     );
 
