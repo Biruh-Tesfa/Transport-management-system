@@ -1,18 +1,12 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-const PAYO_ORDER_URL = "https://checkout.payment.et/api/v1/orders";
 const PAYO_CHECKOUT_ORIGIN = "https://checkout.payment.et";
 
 type PayoOrderInput = {
-  bookingId: string;
   amount: number;
   description: string;
-  quantity: number;
-  unitPrice: number;
-  expiresInSeconds: number;
-  /** URL Payo redirects the customer to after they complete or cancel payment. */
-  returnUrl?: string;
+  callbackUrl: string;
 };
 
 type PayoOrder = {
@@ -39,12 +33,26 @@ export async function createPayoOrder(input: PayoOrderInput): Promise<PayoOrder>
   if (!apiKey) {
     throw new PayoOrderError("PAYO_API_KEY is not configured.");
   }
+  const configuredOrderUrl = process.env.PAYO_API_URL?.trim();
+  if (!configuredOrderUrl) {
+    throw new PayoOrderError("PAYO_API_URL is not configured.");
+  }
+
+  let orderUrl: URL;
+  try {
+    orderUrl = new URL(configuredOrderUrl);
+  } catch {
+    throw new PayoOrderError("PAYO_API_URL must be a valid HTTPS URL.");
+  }
+  if (orderUrl.protocol !== "https:") {
+    throw new PayoOrderError("PAYO_API_URL must be a valid HTTPS URL.");
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
   let response: Response;
   try {
-    response = await fetch(PAYO_ORDER_URL, {
+    response = await fetch(orderUrl, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -53,16 +61,7 @@ export async function createPayoOrder(input: PayoOrderInput): Promise<PayoOrder>
       body: JSON.stringify({
         amount: input.amount,
         description: input.description,
-        expiresInSeconds: input.expiresInSeconds,
-        ...(input.returnUrl ? { returnUrl: input.returnUrl } : {}),
-        items: [
-          {
-            name: "Passenger ticket",
-            qty: input.quantity,
-            price: input.unitPrice,
-          },
-        ],
-        metadata: { bookingId: input.bookingId },
+        callbackUrl: input.callbackUrl,
       }),
       cache: "no-store",
       signal: controller.signal,
@@ -81,7 +80,7 @@ export async function createPayoOrder(input: PayoOrderInput): Promise<PayoOrder>
   try {
     payload = await response.json();
   } catch {
-    throw new PayoOrderError("Payo returned an invalid response.", response.status);
+    throw new PayoOrderError("Payo returned a non-JSON response.", response.status);
   }
 
   if (!response.ok) {
@@ -113,16 +112,16 @@ export async function createPayoOrder(input: PayoOrderInput): Promise<PayoOrder>
 }
 
 export function verifyPayoWebhook(rawBody: string, signatureHeader: string | null) {
-  const secret = process.env.PAYO_WEBHOOK_SECRET;
-  if (!secret) {
-    throw new Error("PAYO_WEBHOOK_SECRET is not configured.");
+  const apiKey = process.env.PAYO_API_KEY;
+  if (!apiKey) {
+    throw new Error("PAYO_API_KEY is not configured.");
   }
   if (!signatureHeader) return false;
 
   const match = /^sha256=([0-9a-f]{64})$/i.exec(signatureHeader);
   if (!match) return false;
 
-  const expected = createHmac("sha256", secret).update(rawBody, "utf8").digest();
+  const expected = createHmac("sha256", apiKey).update(rawBody, "utf8").digest();
   const received = Buffer.from(match[1], "hex");
   return received.length === expected.length && timingSafeEqual(received, expected);
 }

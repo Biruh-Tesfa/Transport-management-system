@@ -18,15 +18,11 @@ type TripRow = {
   seat_capacity: number | null;
 };
 
-function getBaseUrl(request: Request): string {
+function getBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_BASE_URL?.replace(/\/$/, "");
   if (configured) return configured;
-  const origin = request.headers.get("origin");
-  if (origin) return origin.replace(/\/$/, "");
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  if (host) {
-    const proto = request.headers.get("x-forwarded-proto") ?? "https";
-    return `${proto}://${host}`;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("NEXT_PUBLIC_BASE_URL is not configured.");
   }
   return "http://localhost:3000";
 }
@@ -199,19 +195,14 @@ export async function POST(request: Request) {
     const description = `${quantity}x ${trip.route_name}`;
 
     // ── 2. Create the Payo order ──────────────────────────────────────────────
-    const baseUrl = getBaseUrl(request);
-    const returnUrl = `${baseUrl}/booking/confirmation?bookingId=${bookingId}`;
+    const callbackUrl = `${getBaseUrl()}/api/payo/webhook`;
 
     let payoResult: { orderId: string; paymentUrl: string };
     try {
       payoResult = await createPayoOrder({
-        bookingId,
         amount: totalEtb,
         description,
-        quantity,
-        unitPrice: fareEtb,
-        expiresInSeconds: 600,
-        returnUrl,
+        callbackUrl,
       });
     } catch (error) {
       await client.query("ROLLBACK");

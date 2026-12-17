@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unexpected payload shape." }, { status: 400 });
   }
 
-  const { orderId, status, amount, metadata, extractedData } = payload;
+  const { orderId, status, amount, extractedData } = payload;
 
   if (typeof orderId !== "string" || !orderId.trim()) {
     return NextResponse.json({ error: "orderId is required." }, { status: 400 });
@@ -52,16 +52,6 @@ export async function POST(request: Request) {
   }
   if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
     return NextResponse.json({ error: "Invalid amount." }, { status: 400 });
-  }
-
-  const bookingId =
-    isRecord(metadata) && typeof metadata.bookingId === "string"
-      ? metadata.bookingId
-      : null;
-
-  if (!bookingId) {
-    console.error("Payo webhook: bookingId missing from metadata.", { orderId });
-    return NextResponse.json({ error: "bookingId missing from metadata." }, { status: 422 });
   }
 
   const transactionRef =
@@ -76,11 +66,21 @@ export async function POST(request: Request) {
     await client.query("BEGIN");
 
     // ── Idempotency: skip if we already processed this orderId ───────────────
-    const existing = await client.query<{ status: string }>(
-      `SELECT status FROM payment_transactions WHERE payo_order_id = $1 FOR UPDATE`,
+    const existing = await client.query<{ booking_id: string; status: string }>(
+      `SELECT booking_id, status
+       FROM payment_transactions
+       WHERE payo_order_id = $1
+       FOR UPDATE`,
       [orderId]
     );
-    if ((existing.rowCount ?? 0) > 0 && existing.rows[0].status !== "INITIATED") {
+    if ((existing.rowCount ?? 0) === 0) {
+      await client.query("ROLLBACK");
+      console.error("Payo webhook: payment transaction not found.", { orderId });
+      return NextResponse.json({ received: true, orderId });
+    }
+
+    const bookingId = existing.rows[0].booking_id;
+    if (existing.rows[0].status !== "INITIATED") {
       await client.query("ROLLBACK");
       console.log("Payo webhook: duplicate event ignored.", { orderId, bookingId });
       return NextResponse.json({ received: true, orderId, bookingId });
