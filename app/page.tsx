@@ -62,6 +62,74 @@ function isTripSchedule(value: unknown): value is PassengerTripSchedule {
   );
 }
 
+type PendingBookingRecord = {
+  requestKey: string;
+  bookingId: string;
+  tripId: string;
+  phone: string;
+  quantity: number;
+  names: string[];
+  totalEtb: number;
+  routeName: string;
+  departureLabel: string;
+};
+
+const PENDING_BOOKING_STORAGE_KEY = "menaheriya.pending-booking";
+
+function isPendingBookingRecord(value: unknown): value is PendingBookingRecord {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Partial<PendingBookingRecord>;
+  return (
+    typeof record.requestKey === "string" &&
+    record.requestKey.length > 0 &&
+    typeof record.bookingId === "string" &&
+    record.bookingId.length > 0 &&
+    typeof record.tripId === "string" &&
+    record.tripId.length > 0 &&
+    typeof record.phone === "string" &&
+    typeof record.quantity === "number" &&
+    record.quantity >= 1 &&
+    record.quantity <= 4 &&
+    Array.isArray(record.names) &&
+    record.names.length === record.quantity &&
+    record.names.every((name) => typeof name === "string") &&
+    typeof record.totalEtb === "number" &&
+    Number.isFinite(record.totalEtb) &&
+    typeof record.routeName === "string" &&
+    typeof record.departureLabel === "string"
+  );
+}
+
+function readPendingBooking(): PendingBookingRecord | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_BOOKING_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isPendingBookingRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePendingBooking(record: PendingBookingRecord) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PENDING_BOOKING_STORAGE_KEY, JSON.stringify(record));
+  } catch {
+    return;
+  }
+}
+
+function clearPendingBooking() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(PENDING_BOOKING_STORAGE_KEY);
+  } catch {
+    return;
+  }
+}
+
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
   const paths: Record<string, React.ReactNode> = {
     location: (
@@ -164,7 +232,7 @@ export default function Home({
   const [names, setNames] = useState<string[]>([""]);
   const [phone, setPhone] = useState("");
   const [bookingError, setBookingError] = useState("");
-  const [requestKey, setRequestKey] = useState("");
+  const [pendingBooking, setPendingBooking] = useState<PendingBookingRecord | null>(null);
   const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
   const [tripLoad, setTripLoad] = useState<TripLoadState | null>(null);
   const scheduleKey = `${originTerminalId}:${travelDay}`;
@@ -250,13 +318,28 @@ export default function Home({
   const selectedRoute = selectedTrip ? getRoute(selectedTrip.routeId) : null;
   const selectedVehicle = selectedTrip?.vehicle ?? null;
 
+  const applyPendingBooking = (pending: PendingBookingRecord) => {
+    setSelectedTripId(pending.tripId);
+    setQty(pending.quantity);
+    setNames([...pending.names]);
+    setPhone(pending.phone);
+    setBookingError("");
+    setIsSubmittingBooking(false);
+    setPendingBooking(pending);
+  };
+
   const openBooking = (tripId: string) => {
+    const pending = readPendingBooking();
+    if (pending && pending.tripId === tripId) {
+      applyPendingBooking(pending);
+      return;
+    }
+    if (pending) setPendingBooking(pending);
     setSelectedTripId(tripId);
     setQty(1);
     setNames([""]);
     setPhone("");
     setBookingError("");
-    setRequestKey(crypto.randomUUID());
     setIsSubmittingBooking(false);
   };
 
@@ -264,6 +347,10 @@ export default function Home({
 
   const continueToPayment = async () => {
     if (isSubmittingBooking) return;
+    if (!selectedTrip) {
+      setBookingError("Select a trip first.");
+      return;
+    }
     if (names.some((name) => !name.trim())) {
       setBookingError(lang === "EN" ? "Enter every passenger's full name." : "የእያንዳንዱን ተሳፋሪ ሙሉ ስም ያስገቡ።");
       return;
@@ -272,16 +359,35 @@ export default function Home({
       setBookingError(lang === "EN" ? "Enter a phone number." : "ስልክ ቁጥር ያስገቡ።");
       return;
     }
+
+    const trimmedNames = names.map((name) => name.trim());
+    const pending = readPendingBooking();
+    const currentTotal = selectedTrip.fareEtb * qty;
+    const detailsMatch =
+      pending !== null &&
+      pending.tripId === selectedTripId &&
+      pending.phone === phone.trim() &&
+      pending.quantity === qty &&
+      pending.names.length === trimmedNames.length &&
+      pending.names.every((name, index) => name.trim() === trimmedNames[index]) &&
+      Math.abs(pending.totalEtb - currentTotal) < 0.01;
+
+    const key = detailsMatch && pending ? pending.requestKey : crypto.randomUUID();
+    if (!detailsMatch) {
+      clearPendingBooking();
+      setPendingBooking(null);
+    }
     setBookingError("");
     setIsSubmittingBooking(true);
+
     try {
       const response = await fetch("/api/bookings", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          tripId: selectedTripId,
-          requestKey,
-          passengerNames: names.map((name) => name.trim()),
+          tripId: selectedTrip.tripId,
+          requestKey: key,
+          passengerNames: trimmedNames,
           phone: phone.trim(),
         }),
       });
@@ -292,12 +398,16 @@ export default function Home({
         throw new Error("The booking service returned an invalid response.");
       }
       if (!response.ok) {
+        const record = result as { error?: string; status?: string } | null;
+        if (response.status === 409 && record?.status === "PAID") {
+          clearPendingBooking();
+          setPendingBooking(null);
+          setBookingError("This booking is already paid. Use the booking ID from your confirmation to view it.");
+          return;
+        }
         const message =
-          typeof result === "object" &&
-          result !== null &&
-          "error" in result &&
-          typeof result.error === "string"
-            ? result.error
+          record && typeof record.error === "string"
+            ? record.error
             : "Could not start your booking.";
         throw new Error(message);
       }
@@ -316,6 +426,28 @@ export default function Home({
       ) {
         throw new Error("Payo returned an unexpected payment link.");
       }
+      const paymentResult = result as unknown as {
+        bookingId: string;
+        requestKey?: string;
+        totalEtb: number;
+      };
+      const savedRequestKey =
+        typeof paymentResult.requestKey === "string" && paymentResult.requestKey
+          ? paymentResult.requestKey
+          : key;
+      const savedPending: PendingBookingRecord = {
+        requestKey: savedRequestKey,
+        bookingId: paymentResult.bookingId,
+        tripId: selectedTrip.tripId,
+        phone: phone.trim(),
+        quantity: qty,
+        names: trimmedNames,
+        totalEtb: Number(paymentResult.totalEtb),
+        routeName: getRoute(selectedTrip.routeId)?.name ?? selectedTrip.routeId,
+        departureLabel: `${formatTime(selectedTrip.launchHour, selectedTrip.launchMinute)} ${selectedTrip.periodLabel}`,
+      };
+      writePendingBooking(savedPending);
+      setPendingBooking(savedPending);
       window.location.assign(paymentUrl.toString());
     } catch (error) {
       setBookingError(
@@ -645,6 +777,60 @@ export default function Home({
         </div>
 
         <aside className="side-column">
+          {pendingBooking && (
+            <div
+              className="help-card"
+              style={{
+                marginBottom: 12,
+                border: "1px solid #fde68a",
+                background: "#fffbeb",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 12,
+                  flexWrap: "wrap",
+                }}
+              >
+                <div>
+                  <strong style={{ fontSize: 13 }}>Pending payment</strong>
+                  <p style={{ margin: "4px 0 0", color: "#92400e", fontSize: 12 }}>
+                    {pendingBooking.routeName} · {pendingBooking.departureLabel} ·{" "}
+                    {pendingBooking.totalEtb} ETB
+                  </p>
+                </div>
+                <button
+                  className="primary-button"
+                  style={{ width: "auto", padding: "0 14px", height: 38 }}
+                  onClick={() => {
+                    const pending = readPendingBooking();
+                    if (!pending) return;
+                    const trip = scheduleTrips.find(
+                      (item) => item.tripId === pending.tripId
+                    );
+                    if (!trip) {
+                      setBookingError(
+                        "This pending trip is not currently loaded. Change the travel day or filter and try again."
+                      );
+                      return;
+                    }
+                    if (trip.status === "CANCELLED" || trip.status === "DEPARTED") {
+                      clearPendingBooking();
+                      setPendingBooking(null);
+                      setBookingError("This pending trip is no longer available.");
+                      return;
+                    }
+                    applyPendingBooking(pending);
+                  }}
+                >
+                  Continue payment
+                </button>
+              </div>
+            </div>
+          )}
           <div className="status-card">
             <div className="status-head">
               <span>

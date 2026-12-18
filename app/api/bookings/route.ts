@@ -93,8 +93,12 @@ export async function POST(request: Request) {
     // Release expired pending locks so seats are accurate.
     await expireStalePendingBookings(client);
 
+    const requestedKey =
+      typeof requestKey === "string" && requestKey.trim() ? requestKey.trim() : null;
+    let idempotencyKey = requestedKey ?? crypto.randomUUID();
+
     // Idempotency: if this client already started a booking, return its payment link.
-    if (typeof requestKey === "string" && requestKey.trim()) {
+    if (requestedKey) {
       const existing = await client.query<{
         booking_id: string;
         payo_order_id: string | null;
@@ -107,7 +111,7 @@ export async function POST(request: Request) {
          FROM bookings b
          WHERE b.request_key = $1
          FOR UPDATE`,
-        [requestKey.trim()]
+        [requestedKey]
       );
       if ((existing.rowCount ?? 0) > 0) {
         const row = existing.rows[0];
@@ -129,13 +133,25 @@ export async function POST(request: Request) {
               lockExpiresAt: row.lock_expires_at?.toISOString() ?? null,
               totalEtb: Number(row.total_etb),
               quantity: row.ticket_quantity,
-              requestKey: requestKey.trim(),
+              requestKey: requestedKey,
               reused: true,
             });
           }
+          await client.query("ROLLBACK");
+          return NextResponse.json(
+            {
+              error: "The payment link for this booking is no longer available. Please refresh and try again.",
+              bookingId: row.booking_id,
+              status: row.status,
+            },
+            { status: 409 }
+          );
         }
-        // If the previous attempt was already paid or is in another terminal state, don't create a duplicate.
-        if (row.status !== "EXPIRED" && row.status !== "CANCELLED") {
+        // A previous attempt that expired or was cancelled can be retried with a fresh order/key.
+        if (row.status === "EXPIRED" || row.status === "CANCELLED") {
+          idempotencyKey = crypto.randomUUID();
+        } else {
+          // If the previous attempt was already paid or is in another terminal state, don't create a duplicate.
           await client.query("ROLLBACK");
           return NextResponse.json(
             { error: "This booking request was already submitted.", bookingId: row.booking_id, status: row.status },
@@ -189,9 +205,7 @@ export async function POST(request: Request) {
     const fareEtb = Number(trip.fare_etb);
     const totalEtb = fareEtb * quantity;
     const bookingId = crypto.randomUUID();
-    const idempotencyKey =
-      typeof requestKey === "string" && requestKey.trim() ? requestKey.trim() : bookingId;
-    const lockExpiresAt = new Date(Date.now() + 600_000);
+    const lockExpiresAt = new Date(Date.now() + 30 * 60_000);
     const description = `${quantity}x ${trip.route_name}`;
 
     // ── 2. Create the Payo order ──────────────────────────────────────────────

@@ -6,6 +6,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function parseTimestamp(value: unknown): number {
+  if (typeof value !== "string") return Number.NaN;
+  const trimmed = value.trim();
+  if (!trimmed) return Number.NaN;
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) return Date.parse(trimmed);
+  return Date.parse(`${trimmed}+03:00`);
+}
+
 type BookingRow = {
   booking_id: string;
   trip_id: string;
@@ -44,8 +52,13 @@ export async function POST(request: Request) {
 
   const { orderId, status, amount, extractedData } = payload;
 
-  if (typeof orderId !== "string" || !orderId.trim()) {
-    return NextResponse.json({ error: "orderId is required." }, { status: 400 });
+  const metadata = isRecord(payload.metadata) ? payload.metadata : null;
+  const payloadBookingId =
+    (typeof payload.bookingId === "string" ? payload.bookingId : null) ??
+    (metadata && typeof metadata.bookingId === "string" ? metadata.bookingId : null);
+
+  if ((typeof orderId !== "string" || !orderId.trim()) && !payloadBookingId) {
+    return NextResponse.json({ error: "orderId or bookingId is required." }, { status: 400 });
   }
   if (status !== "APPROVED" && status !== "REJECTED") {
     return NextResponse.json({ error: "status must be APPROVED or REJECTED." }, { status: 400 });
@@ -58,6 +71,13 @@ export async function POST(request: Request) {
     isRecord(extractedData) && typeof extractedData.transactionRef === "string"
       ? extractedData.transactionRef
       : null;
+  const paymentDateValue = isRecord(extractedData)
+    ? extractedData.paymentDate ??
+      extractedData.payment_date ??
+      extractedData.transactionDate ??
+      extractedData.transaction_date
+    : null;
+  const paymentTime = parseTimestamp(paymentDateValue);
 
   const db = getPostgresPool();
   const client = await db.connect();
@@ -65,25 +85,70 @@ export async function POST(request: Request) {
   try {
     await client.query("BEGIN");
 
-    // ── Idempotency: skip if we already processed this orderId ───────────────
-    const existing = await client.query<{ booking_id: string; status: string }>(
-      `SELECT booking_id, status
-       FROM payment_transactions
-       WHERE payo_order_id = $1
-       FOR UPDATE`,
-      [orderId]
-    );
-    if ((existing.rowCount ?? 0) === 0) {
+    // ── Idempotency: skip if we already processed this payment ─────────────────
+    type PaymentRow = {
+      payment_id: string;
+      booking_id: string;
+      status: string;
+      payo_order_id: string | null;
+    };
+
+    let existing: PaymentRow | null = null;
+    if (orderId) {
+      const byOrder = await client.query<PaymentRow>(
+        `SELECT payment_id, booking_id, status, payo_order_id
+         FROM payment_transactions
+         WHERE payo_order_id = $1
+         FOR UPDATE`,
+        [orderId]
+      );
+      if ((byOrder.rowCount ?? 0) > 0) existing = byOrder.rows[0];
+    }
+    if (!existing && payloadBookingId) {
+      const byBooking = await client.query<PaymentRow>(
+        `SELECT payment_id, booking_id, status, payo_order_id
+         FROM payment_transactions
+         WHERE booking_id = $1
+         ORDER BY created_at DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [payloadBookingId]
+      );
+      if ((byBooking.rowCount ?? 0) > 0) existing = byBooking.rows[0];
+    }
+    if (!existing) {
       await client.query("ROLLBACK");
-      console.error("Payo webhook: payment transaction not found.", { orderId });
-      return NextResponse.json({ received: true, orderId });
+      console.error("Payo webhook: payment transaction not found.", {
+        orderId: orderId || null,
+        payloadBookingId: payloadBookingId || null,
+        amount,
+        status,
+      });
+      return NextResponse.json({ received: true, orderId: orderId || null });
+    }
+    if (orderId && existing.payo_order_id && existing.payo_order_id !== orderId) {
+      await client.query("ROLLBACK");
+      console.error("Payo webhook: order/booking mismatch.", {
+        orderId,
+        bookingId: existing.booking_id,
+        payoOrderId: existing.payo_order_id,
+      });
+      return NextResponse.json({
+        received: true,
+        orderId,
+        bookingId: existing.booking_id,
+        mismatch: true,
+      });
     }
 
-    const bookingId = existing.rows[0].booking_id;
-    if (existing.rows[0].status !== "INITIATED") {
+    const bookingId = existing.booking_id;
+    if (existing.status !== "INITIATED") {
       await client.query("ROLLBACK");
-      console.log("Payo webhook: duplicate event ignored.", { orderId, bookingId });
-      return NextResponse.json({ received: true, orderId, bookingId });
+      console.log("Payo webhook: duplicate event ignored.", {
+        orderId: orderId || null,
+        bookingId,
+      });
+      return NextResponse.json({ received: true, orderId: orderId || null, bookingId });
     }
 
     // ── Fetch the booking row (lock it) ──────────────────────────────────────
@@ -97,24 +162,46 @@ export async function POST(request: Request) {
 
     if (bookingResult.rowCount === 0) {
       await client.query("ROLLBACK");
-      console.error("Payo webhook: booking not found.", { orderId, bookingId });
+      console.error("Payo webhook: booking not found.", { orderId: orderId || null, bookingId });
       // Still return 200 — Payo doesn't need to retry if the booking is gone.
-      return NextResponse.json({ received: true, orderId, bookingId });
+      return NextResponse.json({ received: true, orderId: orderId || null, bookingId });
     }
 
     const booking = bookingResult.rows[0];
     const wasPending = booking.status === "PENDING_PAYMENT";
+    const usedBookingFallback = !orderId && Boolean(payloadBookingId);
 
     if (status === "APPROVED") {
       const expectedTotal = Number(booking.total_etb);
-      const isLate =
-        booking.lock_expires_at !== null && booking.lock_expires_at.getTime() < Date.now();
-      const paymentStatus =
-        amount !== expectedTotal
+      const feeTolerance = Math.max(1, expectedTotal * 0.01);
+      const amountMatches = amount >= expectedTotal && amount - expectedTotal <= feeTolerance;
+      const isLate = Number.isFinite(paymentTime)
+        ? paymentTime < Date.now() - 30 * 60_000
+        : booking.lock_expires_at !== null && booking.lock_expires_at.getTime() < Date.now();
+      const paymentStatus = !wasPending
+        ? "LATE_CONFIRMED"
+        : !amountMatches
           ? "AMOUNT_MISMATCH"
           : isLate
             ? "LATE_CONFIRMED"
             : "CONFIRMED";
+
+      console.info("Payo webhook: approved payment evaluated.", {
+        orderId: orderId || null,
+        payloadBookingId: payloadBookingId || null,
+        usedBookingFallback,
+        paymentId: existing.payment_id,
+        bookingId,
+        bookingStatus: booking.status,
+        expectedTotal,
+        received: amount,
+        amountMatches,
+        paymentStatus,
+        hasTransactionRef: Boolean(transactionRef),
+        paymentTime: Number.isFinite(paymentTime)
+          ? new Date(paymentTime).toISOString()
+          : null,
+      });
 
       // Update the payment_transactions row.
       await client.query(
@@ -122,15 +209,20 @@ export async function POST(request: Request) {
          SET status = $1,
              provider_reference = $2,
              webhook_verified_at = NOW()
-         WHERE payo_order_id = $3`,
-        [paymentStatus, transactionRef, orderId]
+         WHERE payment_id = $3`,
+        [paymentStatus, transactionRef, existing.payment_id]
       );
 
       if (paymentStatus !== "CONFIRMED") {
         // Don't make a mismatched/late payment boardable; restore seats only if they were still reserved.
-        const reason = paymentStatus === "AMOUNT_MISMATCH" ? "FARE_DIFFERENCE" : "LATE_PAYMENT";
+        const reason =
+          paymentStatus === "AMOUNT_MISMATCH"
+            ? "FARE_DIFFERENCE"
+            : booking.status === "CANCELLED"
+              ? "TRIP_CANCELLED"
+              : "LATE_PAYMENT";
         console.warn("Payo webhook: approved payment needs review.", {
-          orderId,
+          orderId: orderId || null,
           bookingId,
           expected: expectedTotal,
           received: amount,
@@ -153,12 +245,13 @@ export async function POST(request: Request) {
           `INSERT INTO refunds (payment_id, booking_id, amount_etb, reason)
            SELECT pt.payment_id, b.booking_id, b.total_etb, $2
            FROM bookings b
-           JOIN payment_transactions pt ON pt.booking_id = b.booking_id AND pt.payo_order_id = $3
+           JOIN payment_transactions pt ON pt.booking_id = b.booking_id
            WHERE b.booking_id = $1
+             AND pt.payment_id = $3
              AND NOT EXISTS (
                SELECT 1 FROM refunds r WHERE r.booking_id = b.booking_id AND r.reason = $2
              )`,
-          [bookingId, reason, orderId]
+          [bookingId, reason, existing.payment_id]
         );
       } else {
         // Amount matches and payment is on time — confirm the booking.
@@ -180,15 +273,19 @@ export async function POST(request: Request) {
           );
         }
 
-        console.log("Payo webhook: booking confirmed.", { orderId, bookingId, wasPending });
+        console.log("Payo webhook: booking confirmed.", {
+          orderId: orderId || null,
+          bookingId,
+          wasPending,
+        });
       }
     } else {
       // REJECTED — cancel the booking and restore seats (only if still pending).
       await client.query(
         `UPDATE payment_transactions
          SET status = 'FAILED', webhook_verified_at = NOW()
-         WHERE payo_order_id = $1`,
-        [orderId]
+         WHERE payment_id = $1`,
+        [existing.payment_id]
       );
       if (wasPending) {
         await client.query(
@@ -205,13 +302,17 @@ export async function POST(request: Request) {
         );
       }
 
-      console.log("Payo webhook: payment rejected, booking cancelled.", { orderId, bookingId, wasPending });
+      console.log("Payo webhook: payment rejected, booking cancelled.", {
+        orderId: orderId || null,
+        bookingId,
+        wasPending,
+      });
     }
 
     await client.query("COMMIT");
 
     // Always 200 — Payo retries on any non-2xx.
-    return NextResponse.json({ received: true, orderId, bookingId });
+    return NextResponse.json({ received: true, orderId: orderId || null, bookingId });
   } catch (error) {
     await client.query("ROLLBACK");
     console.error("Payo webhook: DB error.", error);
