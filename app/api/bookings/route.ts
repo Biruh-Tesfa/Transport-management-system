@@ -27,15 +27,28 @@ function getBaseUrl(): string {
   return "http://localhost:3000";
 }
 
+const PAYMENT_CHECKOUT_TTL_MS = 10 * 60 * 1000;
+
 async function expireStalePendingBookings(client: import("pg").PoolClient) {
-  // Release seats for PENDING_PAYMENT bookings whose Payo lock has expired.
+  // Release seats for PENDING_PAYMENT bookings whose Payo lock or checkout has expired.
+  const staleBefore = new Date(Date.now() - PAYMENT_CHECKOUT_TTL_MS);
   const stale = await client.query<{ booking_id: string; trip_id: string; ticket_quantity: number }>(
-    `UPDATE bookings
+    `WITH latest_payment AS (
+       SELECT DISTINCT ON (booking_id) booking_id, status, created_at
+       FROM payment_transactions
+       ORDER BY booking_id, created_at DESC
+     )
+     UPDATE bookings b
      SET status = 'EXPIRED', updated_at = NOW()
-     WHERE status = 'PENDING_PAYMENT'
-       AND lock_expires_at IS NOT NULL
-       AND lock_expires_at < NOW()
-     RETURNING booking_id, trip_id, ticket_quantity`
+     FROM latest_payment lp
+     WHERE b.booking_id = lp.booking_id
+       AND b.status = 'PENDING_PAYMENT'
+       AND (
+         (b.lock_expires_at IS NOT NULL AND b.lock_expires_at < NOW())
+         OR (lp.status = 'INITIATED' AND lp.created_at < $1)
+       )
+     RETURNING b.booking_id, b.trip_id, b.ticket_quantity`,
+    [staleBefore]
   );
   for (const row of stale.rows) {
     await client.query(
@@ -101,13 +114,14 @@ export async function POST(request: Request) {
     if (requestedKey) {
       const existing = await client.query<{
         booking_id: string;
+        trip_id: string;
         payo_order_id: string | null;
         status: string;
         total_etb: string;
         ticket_quantity: number;
         lock_expires_at: Date | null;
       }>(
-        `SELECT b.booking_id, b.payo_order_id, b.status, b.total_etb, b.ticket_quantity, b.lock_expires_at
+        `SELECT b.booking_id, b.trip_id, b.payo_order_id, b.status, b.total_etb, b.ticket_quantity, b.lock_expires_at
          FROM bookings b
          WHERE b.request_key = $1
          FOR UPDATE`,
@@ -115,43 +129,69 @@ export async function POST(request: Request) {
       );
       if ((existing.rowCount ?? 0) > 0) {
         const row = existing.rows[0];
-        // Reuse only when there is still a pending Payo checkout.
-        if (row.status === "PENDING_PAYMENT" && row.payo_order_id) {
-          const payment = await client.query<{ checkout_url: string | null }>(
-            `SELECT checkout_url FROM payment_transactions
-             WHERE booking_id = $1 ORDER BY created_at DESC LIMIT 1`,
-            [row.booking_id]
-          );
-          const checkoutUrl = payment.rows[0]?.checkout_url;
-          if (checkoutUrl) {
+        if (row.status === "PENDING_PAYMENT") {
+          const payment = row.payo_order_id
+            ? await client.query<{
+                checkout_url: string | null;
+                created_at: Date;
+                status: string;
+              }>(
+                `SELECT checkout_url, created_at, status
+                 FROM payment_transactions
+                 WHERE booking_id = $1
+                 ORDER BY created_at DESC
+                 LIMIT 1`,
+                [row.booking_id]
+              )
+            : { rows: [] as Array<{ checkout_url: string | null; created_at: Date; status: string }> };
+          const paymentRow = payment.rows[0];
+          const checkoutStale =
+            !paymentRow ||
+            paymentRow.status !== "INITIATED" ||
+            new Date(paymentRow.created_at).getTime() < Date.now() - PAYMENT_CHECKOUT_TTL_MS;
+          const lockStale =
+            row.lock_expires_at === null || row.lock_expires_at.getTime() < Date.now();
+
+          if (row.payo_order_id && paymentRow?.checkout_url && !checkoutStale && !lockStale) {
             await client.query("COMMIT");
             return NextResponse.json({
               bookingId: row.booking_id,
               orderId: row.payo_order_id,
-              paymentUrl: checkoutUrl,
+              paymentUrl: paymentRow.checkout_url,
               status: row.status,
               lockExpiresAt: row.lock_expires_at?.toISOString() ?? null,
               totalEtb: Number(row.total_etb),
               quantity: row.ticket_quantity,
               requestKey: requestedKey,
+              checkoutCreatedAt: new Date(paymentRow.created_at).toISOString(),
               reused: true,
             });
           }
-          await client.query("ROLLBACK");
-          return NextResponse.json(
-            {
-              error: "The payment link for this booking is no longer available. Please refresh and try again.",
-              bookingId: row.booking_id,
-              status: row.status,
-            },
-            { status: 409 }
+
+          // The old checkout expired or is gone. Mark it expired, release its seats,
+          // and create a fresh order so the passenger can continue with the same details.
+          await client.query(
+            `UPDATE bookings
+             SET status = 'EXPIRED', updated_at = NOW()
+             WHERE booking_id = $1 AND status = 'PENDING_PAYMENT'`,
+            [row.booking_id]
           );
-        }
-        // A previous attempt that expired or was cancelled can be retried with a fresh order/key.
-        if (row.status === "EXPIRED" || row.status === "CANCELLED") {
+          await client.query(
+            `UPDATE trip_schedules
+             SET remaining_seats = remaining_seats + $1, updated_at = NOW()
+             WHERE trip_id = $2`,
+            [row.ticket_quantity, row.trip_id]
+          );
+          await client.query(
+            `UPDATE payment_transactions
+             SET status = 'FAILED'
+             WHERE booking_id = $1 AND status = 'INITIATED'`,
+            [row.booking_id]
+          );
+          idempotencyKey = crypto.randomUUID();
+        } else if (row.status === "EXPIRED" || row.status === "CANCELLED") {
           idempotencyKey = crypto.randomUUID();
         } else {
-          // If the previous attempt was already paid or is in another terminal state, don't create a duplicate.
           await client.query("ROLLBACK");
           return NextResponse.json(
             { error: "This booking request was already submitted.", bookingId: row.booking_id, status: row.status },
@@ -270,9 +310,10 @@ export async function POST(request: Request) {
     );
 
     // ── 6. Write a INITIATED payment_transactions row ─────────────────────────
-    await client.query(
+    const paymentCreated = await client.query<{ created_at: Date }>(
       `INSERT INTO payment_transactions (booking_id, gateway, payo_order_id, checkout_url, amount_etb, status)
-       VALUES ($1, 'PAYO_CBE', $2, $3, $4, 'INITIATED')`,
+       VALUES ($1, 'PAYO_CBE', $2, $3, $4, 'INITIATED')
+       RETURNING created_at`,
       [bookingId, payoResult.orderId, payoResult.paymentUrl, totalEtb]
     );
 
@@ -288,6 +329,8 @@ export async function POST(request: Request) {
         totalEtb,
         quantity,
         requestKey: idempotencyKey,
+        checkoutCreatedAt:
+          paymentCreated.rows[0]?.created_at?.toISOString() ?? new Date().toISOString(),
       },
       { status: 201 }
     );

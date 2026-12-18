@@ -72,9 +72,11 @@ type PendingBookingRecord = {
   totalEtb: number;
   routeName: string;
   departureLabel: string;
+  checkoutCreatedAt?: string;
 };
 
 const PENDING_BOOKING_STORAGE_KEY = "menaheriya.pending-booking";
+const PAYMENT_CHECKOUT_TTL_MS = 10 * 60 * 1000;
 
 function isPendingBookingRecord(value: unknown): value is PendingBookingRecord {
   if (!value || typeof value !== "object") return false;
@@ -128,6 +130,17 @@ function clearPendingBooking() {
   } catch {
     return;
   }
+}
+
+function isPendingCheckoutStale(
+  pending: PendingBookingRecord | null,
+  now = Date.now()
+): boolean {
+  if (!pending) return false;
+  if (!pending.checkoutCreatedAt) return true;
+  const created = Date.parse(pending.checkoutCreatedAt);
+  if (!Number.isFinite(created)) return true;
+  return now - created >= PAYMENT_CHECKOUT_TTL_MS;
 }
 
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
@@ -323,6 +336,7 @@ export default function Home({
     scheduleTrips.find((trip) => trip.tripId === selectedTripId) ?? null;
   const selectedRoute = selectedTrip ? getRoute(selectedTrip.routeId) : null;
   const selectedVehicle = selectedTrip?.vehicle ?? null;
+  const pendingStale = pendingBooking ? isPendingCheckoutStale(pendingBooking) : false;
 
   const applyPendingBooking = (pending: PendingBookingRecord) => {
     setSelectedTripId(pending.tripId);
@@ -332,6 +346,21 @@ export default function Home({
     setBookingError("");
     setIsSubmittingBooking(false);
     setPendingBooking(pending);
+  };
+
+  const startFreshBooking = (pending: PendingBookingRecord) => {
+    clearPendingBooking();
+    setPendingBooking(null);
+    setSelectedTripId(pending.tripId);
+    setQty(pending.quantity);
+    setNames([...pending.names]);
+    setPhone(pending.phone);
+    setBookingError(
+      lang === "EN"
+        ? "Your previous payment link expired. You can update your details and pay again."
+        : "የከፈተ ክፍያ ማስተላለፊ ቼክ ተሞከረ። ቁጥርዎን እና ስልክዎን ማዛተቡ ይችላሉ እና ነገር ማድረግ ይችላሉ።"
+    );
+    setIsSubmittingBooking(false);
   };
 
   const openBooking = (tripId: string) => {
@@ -436,6 +465,7 @@ export default function Home({
         bookingId: string;
         requestKey?: string;
         totalEtb: number;
+        checkoutCreatedAt?: string;
       };
       const savedRequestKey =
         typeof paymentResult.requestKey === "string" && paymentResult.requestKey
@@ -451,6 +481,11 @@ export default function Home({
         totalEtb: Number(paymentResult.totalEtb),
         routeName: getRoute(selectedTrip.routeId)?.name ?? selectedTrip.routeId,
         departureLabel: `${formatTime(selectedTrip.launchHour, selectedTrip.launchMinute)} ${selectedTrip.periodLabel}`,
+        checkoutCreatedAt:
+          typeof paymentResult.checkoutCreatedAt === "string" &&
+          paymentResult.checkoutCreatedAt
+            ? paymentResult.checkoutCreatedAt
+            : new Date().toISOString(),
       };
       writePendingBooking(savedPending);
       setPendingBooking(savedPending);
@@ -794,10 +829,15 @@ export default function Home({
                 }}
               >
                 <div>
-                  <strong style={{ fontSize: 13 }}>Pending payment</strong>
+                  <strong style={{ fontSize: 13 }}>
+                    {pendingStale ? "Payment link expired" : "Pending payment"}
+                  </strong>
                   <p style={{ margin: "4px 0 0", color: "#92400e", fontSize: 12 }}>
-                    {pendingBooking.routeName} · {pendingBooking.departureLabel} ·{" "}
-                    {pendingBooking.totalEtb} ETB
+                    {pendingStale
+                      ? lang === "EN"
+                        ? "Your old payment link is no longer valid. Update your details and continue to get a new one."
+                        : "የቀደም ክፍያ ቼክ አልተሳካም። ስምዎንና ስልክዎን አዛውርቤ፣ ነገር ማድረግ።"
+                      : `${pendingBooking.routeName} · ${pendingBooking.departureLabel} · ${pendingBooking.totalEtb} ETB`}
                   </p>
                 </div>
                 <button
@@ -821,10 +861,14 @@ export default function Home({
                       setBookingError("This pending trip is no longer available.");
                       return;
                     }
-                    applyPendingBooking(pending);
+                    if (isPendingCheckoutStale(pending)) {
+                      startFreshBooking(pending);
+                    } else {
+                      applyPendingBooking(pending);
+                    }
                   }}
                 >
-                  Continue payment
+                  {pendingStale ? "Start again" : "Continue payment"}
                 </button>
               </div>
             </div>
