@@ -6,10 +6,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseTimestamp(value: unknown): number {
+function parseTimestamp(value: unknown, forceEastAfrica = false): number {
   if (typeof value !== "string") return Number.NaN;
-  const trimmed = value.trim();
+  let trimmed = value.trim();
   if (!trimmed) return Number.NaN;
+  if (forceEastAfrica) {
+    trimmed = trimmed.replace(/(?:Z|[+-]\d{2}:?\d{2})$/i, "");
+    return Date.parse(`${trimmed}+03:00`);
+  }
   if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) return Date.parse(trimmed);
   return Date.parse(`${trimmed}+03:00`);
 }
@@ -77,7 +81,12 @@ export async function POST(request: Request) {
       extractedData.transactionDate ??
       extractedData.transaction_date
     : null;
-  const paymentTime = parseTimestamp(paymentDateValue);
+  const providerValue = isRecord(extractedData)
+    ? extractedData.provider ?? extractedData.paymentMode ?? extractedData.method
+    : null;
+  const provider = typeof providerValue === "string" ? providerValue : "";
+  const isTelebirr = /telebirr/i.test(provider);
+  const paymentTime = parseTimestamp(paymentDateValue, isTelebirr);
 
   const db = getPostgresPool();
   const client = await db.connect();
@@ -198,6 +207,9 @@ export async function POST(request: Request) {
         amountMatches,
         paymentStatus,
         hasTransactionRef: Boolean(transactionRef),
+        provider: provider || null,
+        isTelebirr,
+        paymentDate: typeof paymentDateValue === "string" ? paymentDateValue : null,
         paymentTime: Number.isFinite(paymentTime)
           ? new Date(paymentTime).toISOString()
           : null,

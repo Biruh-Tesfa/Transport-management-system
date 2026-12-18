@@ -12,12 +12,10 @@ export default function BookingConfirmationClient() {
   const orderId = params.get("orderId");
   const [status, setStatus] = useState<ConfirmationStatus>("loading");
   const [attempts, setAttempts] = useState(0);
+  const displayStatus: ConfirmationStatus = bookingId ? status : "not_found";
 
   useEffect(() => {
-    if (!bookingId) {
-      setStatus("not_found");
-      return;
-    }
+    if (!bookingId) return;
     const MAX_ATTEMPTS = 10;
     const POLL_INTERVAL_MS = 3_000;
     const poll = async () => {
@@ -64,7 +62,7 @@ export default function BookingConfirmationClient() {
   return (
     <main className="auth-screen">
       <section className="auth-message demo-login-card" style={{ maxWidth: 480 }}>
-        {status === "loading" && (
+        {displayStatus === "loading" && (
           <>
             <p className="eyebrow dark">Payment confirmation</p>
             <h1>Checking your payment…</h1>
@@ -74,7 +72,7 @@ export default function BookingConfirmationClient() {
             {attempts > 3 && <p style={{ fontSize: 12, color: "#969dab" }}>Still waiting for Payo… ({attempts * 3}s)</p>}
           </>
         )}
-        {status === "approved" && (
+        {displayStatus === "approved" && (
           <>
             <p className="eyebrow dark" style={{ color: "#16a34a" }}>Payment approved</p>
             <h1>Your ticket is confirmed ✓</h1>
@@ -83,16 +81,16 @@ export default function BookingConfirmationClient() {
             <Link href="/" className="primary-button" style={{ display: "block", textAlign: "center", marginTop: 8 }}>Back to departures</Link>
           </>
         )}
-        {status === "pending" && (
+        {displayStatus === "pending" && (
           <>
             <p className="eyebrow dark" style={{ color: "#d97706" }}>Payment pending</p>
-            <h1>We're still waiting for Payo</h1>
+            <h1>We are still waiting for Payo</h1>
             <p style={{ color: "#63718a" }}>If Payo approved the transfer, your ticket will be confirmed automatically.</p>
             {bookingId && <div style={{ margin: "16px 0", padding: "14px 18px", background: "#fffbeb", borderRadius: 10, border: "1px solid #fde68a", fontFamily: "monospace", fontSize: 13, color: "#92400e", wordBreak: "break-all" }}>{bookingId}</div>}
             <Link href="/" className="primary-button" style={{ display: "block", textAlign: "center", marginTop: 8 }}>Back to departures</Link>
           </>
         )}
-        {status === "rejected" && (
+        {displayStatus === "rejected" && (
           <>
             <p className="eyebrow dark" style={{ color: "#dc2626" }}>Payment not approved</p>
             <h1>Your booking was not completed</h1>
@@ -100,10 +98,10 @@ export default function BookingConfirmationClient() {
             <Link href="/" className="primary-button" style={{ display: "block", textAlign: "center", marginTop: 16 }}>Try again</Link>
           </>
         )}
-        {status === "not_found" && (
+        {displayStatus === "not_found" && (
           <>
             <p className="eyebrow dark">Booking not found</p>
-            <h1>We couldn't find this booking</h1>
+            <h1>We could not find this booking</h1>
             <p style={{ color: "#63718a" }}>The booking ID in the URL is invalid or has expired.</p>
             <Link href="/" className="primary-button" style={{ display: "block", textAlign: "center", marginTop: 16 }}>Back to departures</Link>
           </>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   ALL_ROUTES,
@@ -194,6 +194,12 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
   );
 }
 
+const emptySubscribe = () => () => {};
+const formatDayLabel = (date: Date) =>
+  date.toLocaleDateString("en-ET", { weekday: "short", month: "short", day: "numeric" });
+const getTodayLabel = () => formatDayLabel(new Date());
+const getTomorrowLabel = () => formatDayLabel(new Date(Date.now() + 86400000));
+
 export default function Home({
   mode = "passenger",
 }: {
@@ -213,8 +219,8 @@ export default function Home({
   const [passengerOrigin, setPassengerOrigin] = useState<"BAHIRDAR" | "GONDAR">("BAHIRDAR");
   const [destination, setDestination] = useState("all");
   const [vehicleFilter, setVehicleFilter] = useState("all");
-  const [todayLabel, setTodayLabel] = useState("Today");
-  const [tomorrowLabel, setTomorrowLabel] = useState("Tomorrow");
+  const todayLabel = useSyncExternalStore(emptySubscribe, getTodayLabel, () => "Today");
+  const tomorrowLabel = useSyncExternalStore(emptySubscribe, getTomorrowLabel, () => "Tomorrow");
   const activeDestination = adminSession?.routeId ?? destination;
   const originTerminalId = adminSession?.originTerminalId ?? passengerOrigin;
   const visibleRoutes = adminSession
@@ -467,14 +473,6 @@ export default function Home({
       return next;
     });
   };
-
-  // today's real date label — computed client-side only (not during prerender)
-  useEffect(() => {
-    const fmt = (d: Date) =>
-      d.toLocaleDateString("en-ET", { weekday: "short", month: "short", day: "numeric" });
-    setTodayLabel(fmt(new Date()));
-    setTomorrowLabel(fmt(new Date(Date.now() + 86400000)));
-  }, []);
 
   if (mode === "admin-passenger" && !storedAdminSession) {
     return (
