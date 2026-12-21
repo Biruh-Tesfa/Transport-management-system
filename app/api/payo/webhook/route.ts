@@ -4,6 +4,7 @@ import { getPostgresPool } from "@/lib/server/db";
 import {
   EAST_AFRICA_OFFSET,
   classifyPaymentTime,
+  normalizeTelebirrTimestamp,
   parseGatewayTimestamp,
   resolvePaymentStatus,
 } from "@/lib/server/time";
@@ -35,6 +36,18 @@ function firstTimestampField(
     }
   }
   return { value: null, field: null };
+}
+
+function firstString(
+  source: Record<string, unknown> | null,
+  keys: string[]
+): string | null {
+  if (!source) return null;
+  for (const key of keys) {
+    const value = source[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return null;
 }
 
 type BookingRow = {
@@ -74,6 +87,24 @@ export async function POST(request: Request) {
   }
 
   const { orderId, status, amount } = payload;
+  const normalizedStatus = typeof status === "string" ? status.toUpperCase() : status;
+  const isApprovedStatus =
+    normalizedStatus === "APPROVED" ||
+    normalizedStatus === "SUCCESS" ||
+    normalizedStatus === "COMPLETED" ||
+    normalizedStatus === "PAID";
+  const isRejectedStatus =
+    normalizedStatus === "REJECTED" ||
+    normalizedStatus === "DECLINED" ||
+    normalizedStatus === "FAILED" ||
+    normalizedStatus === "CANCELLED";
+
+  if (!isApprovedStatus && !isRejectedStatus) {
+    return NextResponse.json(
+      { error: "status must be an approved or rejected value." },
+      { status: 400 }
+    );
+  }
 
   const metadata = isRecord(payload.metadata) ? payload.metadata : null;
   const payloadBookingId =
@@ -83,9 +114,6 @@ export async function POST(request: Request) {
   if ((typeof orderId !== "string" || !orderId.trim()) && !payloadBookingId) {
     return NextResponse.json({ error: "orderId or bookingId is required." }, { status: 400 });
   }
-  if (status !== "APPROVED" && status !== "REJECTED") {
-    return NextResponse.json({ error: "status must be APPROVED or REJECTED." }, { status: 400 });
-  }
   if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
     return NextResponse.json({ error: "Invalid amount." }, { status: 400 });
   }
@@ -94,18 +122,26 @@ export async function POST(request: Request) {
   const paymentDateFromExtracted = firstTimestampField(extracted, [
     "paymentDate",
     "payment_date",
+    "payment Date",
+    "Payment Date",
     "transactionDate",
     "transaction_date",
+    "transaction Date",
     "paidAt",
     "paid_at",
+    "paid At",
     "approvedAt",
     "approved_at",
+    "approved At",
   ]);
   const paymentDateFromPayload = firstTimestampField(payload, [
     "paymentDate",
     "payment_date",
+    "payment Date",
+    "Payment Date",
     "transactionDate",
     "transaction_date",
+    "transaction Date",
     "timestamp",
     "eventTime",
     "event_time",
@@ -116,17 +152,38 @@ export async function POST(request: Request) {
       : paymentDateFromPayload;
   const paymentDateValue = paymentDateField.value;
 
-  const providerValue =
-    extracted?.provider ?? extracted?.paymentMode ?? extracted?.method ??
-    payload.provider ?? payload.paymentMode ?? payload.method;
-  const provider = typeof providerValue === "string" ? providerValue : "";
+  const provider =
+    firstString(extracted, [
+      "provider",
+      "paymentMode",
+      "payment mode",
+      "method",
+      "paymentMethod",
+    ]) ??
+    firstString(payload, [
+      "provider",
+      "paymentMode",
+      "payment mode",
+      "method",
+      "paymentMethod",
+    ]) ??
+    "";
   const isTelebirr = /telebirr/i.test(provider);
   const transactionRef =
-    extracted && typeof extracted.transactionRef === "string"
-      ? extracted.transactionRef
-      : typeof payload.transactionRef === "string"
-        ? payload.transactionRef
-        : null;
+    firstString(extracted, [
+      "transactionRef",
+      "transaction_ref",
+      "reference Id",
+      "referenceId",
+      "transaction_id",
+    ]) ??
+    firstString(payload, [
+      "transactionRef",
+      "transaction_ref",
+      "reference Id",
+      "referenceId",
+      "transaction_id",
+    ]);
 
   // Gateway/receipt timestamps without a zone are EAT by default. A UTC API
   // that omits the zone can be opted out with TIMESTAMP_ASSUMED_OFFSET=Z.
@@ -135,8 +192,18 @@ export async function POST(request: Request) {
     (Number(process.env.PAYMENT_TIME_WINDOW_MINUTES) || 30) * 60_000;
   const skewMs =
     (Number(process.env.PAYMENT_CLOCK_SKEW_SECONDS) || 300) * 1_000;
-  const paymentTime = parseGatewayTimestamp(paymentDateValue, { assumedOffset });
   const nowMs = Date.now();
+  const telebirrCorrection = isTelebirr
+    ? normalizeTelebirrTimestamp(paymentDateValue, {
+        assumedOffset,
+        nowMs,
+        windowMs,
+        skewMs,
+      })
+    : null;
+  const paymentTime =
+    telebirrCorrection?.epochMs ??
+    parseGatewayTimestamp(paymentDateValue, { assumedOffset });
   const freshness =
     paymentTime === null ? null : classifyPaymentTime(paymentTime, nowMs, windowMs, skewMs);
 
@@ -232,7 +299,7 @@ export async function POST(request: Request) {
     const wasPending = booking.status === "PENDING_PAYMENT";
     const usedBookingFallback = !orderId && Boolean(payloadBookingId);
 
-    if (status === "APPROVED") {
+    if (isApprovedStatus) {
       const expectedTotal = Number(booking.total_etb);
       const feeTolerance = Math.max(1, expectedTotal * 0.01);
       const amountMatches = amount >= expectedTotal && amount - expectedTotal <= feeTolerance;
@@ -257,6 +324,7 @@ export async function POST(request: Request) {
         received: amount,
         amountMatches,
         paymentStatus,
+        status: normalizedStatus,
         isLate: resolution.isLate,
         isFutureAnomaly: resolution.isFutureAnomaly,
         hasTransactionRef: Boolean(transactionRef),
@@ -269,6 +337,12 @@ export async function POST(request: Request) {
         rawPaymentDate:
           typeof paymentDateValue === "string" ? paymentDateValue : (paymentDateValue ?? null),
         paymentTimeUtc: paymentTime === null ? null : new Date(paymentTime).toISOString(),
+        telebirrCorrection: telebirrCorrection?.corrected
+          ? {
+              from: new Date(telebirrCorrection.originalEpochMs).toISOString(),
+              to: new Date(telebirrCorrection.epochMs).toISOString(),
+            }
+          : null,
         ageMs: freshness?.ageMs ?? null,
         isStale: freshness?.isStale ?? null,
         isFuture: freshness?.isFuture ?? null,

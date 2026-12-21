@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { verifyHmacSha256 } from "./hmac.ts";
 import {
   classifyPaymentTime,
+  normalizeTelebirrTimestamp,
   parseGatewayTimestamp,
   resolvePaymentStatus,
 } from "./time.ts";
@@ -131,6 +134,90 @@ test("classifies freshness against the server clock in epoch milliseconds", () =
     classifyPaymentTime(now - 31 * 60_000, now, windowMs, skewMs).isFuture,
     false
   );
+});
+
+test("corrects Telebirr EAT wall clock that was mislabeled Z", () => {
+  const now = iso("2026-12-21T10:50:00Z");
+  const result = normalizeTelebirrTimestamp("2026-12-21T13:49:51.000Z", {
+    nowMs: now,
+    windowMs: 30 * 60_000,
+    skewMs: 5 * 60_000,
+  });
+
+  assert.equal(result?.corrected, true);
+  assert.equal(result?.epochMs, iso("2026-12-21T10:49:51.000Z"));
+  assert.equal(result?.originalEpochMs, iso("2026-12-21T13:49:51.000Z"));
+});
+
+test("does not shift a fresh genuine UTC Telebirr timestamp", () => {
+  const now = iso("2026-12-21T10:50:00Z");
+  const result = normalizeTelebirrTimestamp("2026-12-21T10:49:51.000Z", {
+    nowMs: now,
+    windowMs: 30 * 60_000,
+    skewMs: 5 * 60_000,
+  });
+
+  assert.equal(result?.corrected, false);
+  assert.equal(result?.epochMs, iso("2026-12-21T10:49:51.000Z"));
+});
+
+test("does not shift a correctly offset Telebirr timestamp", () => {
+  const now = iso("2026-12-21T10:50:00Z");
+  const result = normalizeTelebirrTimestamp("2026-12-21T13:49:51.000+03:00", {
+    nowMs: now,
+    windowMs: 30 * 60_000,
+    skewMs: 5 * 60_000,
+  });
+
+  assert.equal(result?.corrected, false);
+  assert.equal(result?.epochMs, iso("2026-12-21T10:49:51.000Z"));
+});
+
+test("does not shift a Telebirr time that cannot be explained by the EAT offset", () => {
+  const now = iso("2026-12-21T10:50:00Z");
+  const result = normalizeTelebirrTimestamp("2026-12-21T18:00:00.000Z", {
+    nowMs: now,
+    windowMs: 30 * 60_000,
+    skewMs: 5 * 60_000,
+  });
+
+  assert.equal(result?.corrected, false);
+});
+
+test("corrected Telebirr time confirms an on-time payment", () => {
+  const now = iso("2026-12-21T10:50:00Z");
+  const corrected = normalizeTelebirrTimestamp("2026-12-21T13:49:51.000Z", {
+    nowMs: now,
+    windowMs: 30 * 60_000,
+    skewMs: 5 * 60_000,
+  });
+  const freshness = classifyPaymentTime(
+    corrected!.epochMs,
+    now,
+    30 * 60_000,
+    5 * 60_000
+  );
+
+  assert.equal(
+    resolvePaymentStatus({
+      wasPending: true,
+      amountMatches: true,
+      freshness,
+      lockExpired: false,
+    }).status,
+    "CONFIRMED"
+  );
+});
+
+test("verifies Pygate HMAC signatures", () => {
+  const body = JSON.stringify({ orderId: "test", status: "APPROVED" });
+  const secret = "whsec_test";
+  const signature = `sha256=${createHmac("sha256", secret).update(body, "utf8").digest("hex")}`;
+
+  assert.equal(verifyHmacSha256(body, signature, secret), true);
+  assert.equal(verifyHmacSha256(body, signature, "wrong"), false);
+  assert.equal(verifyHmacSha256(body, null, secret), false);
+  assert.equal(verifyHmacSha256(body, "sha256=not-a-hash", secret), false);
 });
 
 test("resolves payment status with freshness and amount checks", () => {

@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { verifyHmacSha256 } from "./hmac";
 
 const PAYO_CHECKOUT_ORIGIN = "https://checkout.payment.et";
 
@@ -112,16 +112,14 @@ export async function createPayoOrder(input: PayoOrderInput): Promise<PayoOrder>
 }
 
 export function verifyPayoWebhook(rawBody: string, signatureHeader: string | null) {
-  const apiKey = process.env.PAYO_API_KEY;
-  if (!apiKey) {
-    throw new Error("PAYO_API_KEY is not configured.");
+  // Pygate's dashboard signs with the webhook signing secret (whsec_...).
+  // PAYO_API_KEY is kept as a fallback for legacy setups.
+  const signingSecret =
+    process.env.PYGATE_SIGNING_SECRET?.trim() || process.env.PAYO_API_KEY;
+  if (!signingSecret) {
+    throw new Error("PYGATE_SIGNING_SECRET (or PAYO_API_KEY) is not configured.");
   }
   if (!signatureHeader) return false;
 
-  const match = /^sha256=([0-9a-f]{64})$/i.exec(signatureHeader);
-  if (!match) return false;
-
-  const expected = createHmac("sha256", apiKey).update(rawBody, "utf8").digest();
-  const received = Buffer.from(match[1], "hex");
-  return received.length === expected.length && timingSafeEqual(received, expected);
+  return verifyHmacSha256(rawBody, signatureHeader, signingSecret);
 }

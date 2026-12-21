@@ -149,6 +149,47 @@ export function parseGatewayTimestamp(
   return null;
 }
 
+const TELEBIRR_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+export type TelebirrTimestampResult = {
+  epochMs: number;
+  corrected: boolean;
+  originalEpochMs: number;
+};
+
+/**
+ * Telebirr's receipt extractor has emitted East Africa Time (UTC+3) wall-clock
+ * values with a "Z" suffix, e.g. 13:49:51Z for 13:49:51 EAT (= 10:49:51Z).
+ *
+ * Only correct a value that is more than skewMs in the future AND whose value
+ * minus three hours lands inside the freshness window. A genuine UTC timestamp
+ * that is already fresh is never shifted, so this cannot mask a normal UTC
+ * payment or turn an old payment into a fresh one.
+ */
+export function normalizeTelebirrTimestamp(
+  value: unknown,
+  options: TimestampParseOptions & {
+    nowMs?: number;
+    windowMs: number;
+    skewMs: number;
+  }
+): TelebirrTimestampResult | null {
+  const parsed = parseGatewayTimestamp(value, options);
+  if (parsed === null) return null;
+
+  const now = options.nowMs ?? Date.now();
+  const shifted = parsed - TELEBIRR_OFFSET_MS;
+  const isFuture = parsed > now + options.skewMs;
+  const shiftedIsFresh =
+    shifted >= now - options.windowMs && shifted <= now + options.skewMs;
+
+  if (isFuture && shiftedIsFresh) {
+    return { epochMs: shifted, corrected: true, originalEpochMs: parsed };
+  }
+
+  return { epochMs: parsed, corrected: false, originalEpochMs: parsed };
+}
+
 export type PaymentFreshness = {
   epochMs: number;
   nowMs: number;

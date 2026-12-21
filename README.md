@@ -38,7 +38,10 @@ Ethiopian bank receipts and some gateways log timestamps in EAT (UTC+3) without 
 - Explicit zones (`Z`, `UTC`, `GMT`, `EAT`, `CAT`, `+hh:mm`, `+hhmm`) are honored as-is. A UTC value is never reinterpreted as EAT.
 - Zone-less ISO timestamps and date-only values are treated as EAT (`+03:00`) by default. If a gateway returns UTC without an offset, set `TIMESTAMP_ASSUMED_OFFSET=Z`.
 - Unix epoch numbers/strings (seconds, milliseconds, microseconds, nanoseconds) are accepted; the unit is inferred from magnitude.
+- Telebirr quirk: the `txn-telebirr` extractor has emitted EAT wall-clock time with a `Z` suffix (e.g. `13:49:51Z` for `13:49:51 EAT` = `10:49:51Z`). The webhook detects a Telebirr timestamp more than skew in the future whose value minus three hours is fresh and reinterprets it as EAT. If you control the extractor, emit `10:49:51Z` or `13:49:51+03:00` instead.
 - Parsed values are compared as Unix epoch milliseconds, never string dates, and written to `payment_transactions.paid_at` (TIMESTAMPTZ, normalized UTC) for audit. `webhook_verified_at` remains the processing time.
+- Webhook signatures use the Pygate dashboard signing secret (`whsec_...`) from `PYGATE_SIGNING_SECRET`; `PAYO_API_KEY` is the legacy fallback. The HMAC covers the raw request body.
+- Approved status aliases include `SUCCESS`, `COMPLETED`, and `PAID`; rejected aliases include `DECLINED`, `FAILED`, and `CANCELLED`.
 - `PAYMENT_TIME_WINDOW_MINUTES` (default 30) is the maximum acceptable age. `PAYMENT_CLOCK_SKEW_SECONDS` (default 300) allows small clock drift in both directions. A payment more than the skew in the future is treated as a parser/timezone anomaly and sent to refund review, not confirmed.
 - Confirmation still requires a valid signature, an existing booking/payment row, and an amount within tolerance. Timestamps are a freshness check, not the primary identity check.
 
