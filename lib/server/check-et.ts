@@ -14,16 +14,18 @@ type CheckEtVerifyInput = {
 export class CheckEtError extends Error {
   readonly duplicate: boolean;
   readonly timedOut: boolean;
+  readonly transient: boolean;
 
   constructor(
     message: string,
     public readonly statusCode?: number,
-    options: { duplicate?: boolean; timedOut?: boolean } = {}
+    options: { duplicate?: boolean; timedOut?: boolean; transient?: boolean } = {}
   ) {
     super(message);
     this.name = "CheckEtError";
     this.duplicate = options.duplicate ?? false;
     this.timedOut = options.timedOut ?? false;
+    this.transient = options.transient ?? false;
   }
 }
 
@@ -40,7 +42,8 @@ export type VerifiedPayment = {
 };
 
 export async function verifyCheckEtTransaction(
-  input: CheckEtVerifyInput
+  input: CheckEtVerifyInput,
+  options: { timeoutMs?: number } = {}
 ): Promise<VerifiedPayment> {
   const apiKey = process.env.CHECK_ET_API_KEY;
   if (!apiKey) {
@@ -65,8 +68,8 @@ export async function verifyCheckEtTransaction(
   const controller = new AbortController();
   // Telebirr lookups go through Ethio Telecom's receipt service and can take
   // tens of seconds; CBE and the other banks return in a couple of seconds.
-  // Bounded so the route stays under the platform limit (maxDuration = 60).
-  const timeout = setTimeout(() => controller.abort(), 50_000);
+  // The caller passes a timeout that fits inside the overall retry budget.
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 45_000);
   let response: Response;
   try {
     response = await fetch(url.toString(), {
@@ -86,7 +89,7 @@ export async function verifyCheckEtTransaction(
         ? "Check.et verify request timed out."
         : "Could not reach Check.et to verify the transaction.",
       undefined,
-      { timedOut: aborted }
+      { timedOut: aborted, transient: true }
     );
   } finally {
     clearTimeout(timeout);
@@ -96,7 +99,9 @@ export async function verifyCheckEtTransaction(
   try {
     payload = await response.json();
   } catch {
-    throw new CheckEtError("Check.et returned a non-JSON response.", response.status);
+    throw new CheckEtError("Check.et returned a non-JSON response.", response.status, {
+      transient: response.status >= 500,
+    });
   }
 
   if (!response.ok) {
@@ -118,8 +123,20 @@ export async function verifyCheckEtTransaction(
       );
     }
 
+    // A bank that is briefly unreachable ("could not check", "not answering")
+    // says nothing about the payment itself, so the caller retries. Anything
+    // the bank answers definitively ("no payment with this reference") is
+    // surfaced to the passenger as-is.
+    if (isTransientMessage(message) || GATEWAY_TRANSIENT_STATUSES.has(response.status)) {
+      throw new CheckEtError(
+        message || "Check.et could not check this payment right now.",
+        response.status,
+        { transient: true }
+      );
+    }
+
     throw new CheckEtError(
-      `Check.et rejected the verification request.${message ? ` ${message}` : ""}`,
+      message || "Check.et rejected the verification request.",
       response.status
     );
   }
@@ -155,14 +172,20 @@ export async function verifyCheckEtTransaction(
   const bank = isRecord(data) && typeof data.bank === "string" ? data.bank : input.bank;
 
   if (!payload.success) {
+    const message = typeof payload.message === "string" ? payload.message : "";
+    if (isTransientMessage(message)) {
+      throw new CheckEtError(message, response.status, { transient: true });
+    }
     throw new CheckEtError(
-      `Check.et could not confirm the payment.${payload.message ? ` ${payload.message}` : ""}`,
+      message || "Check.et could not confirm the payment.",
       response.status
     );
   }
 
   if (!payload.exists) {
-    throw new CheckEtError("Check.et: transaction not found in bank records.");
+    throw new CheckEtError(
+      "The bank has no payment with this reference. Please double-check the transaction reference and try again."
+    );
   }
 
   if (amount === null || !Number.isFinite(amount) || amount < 0) {
@@ -184,4 +207,34 @@ export async function verifyCheckEtTransaction(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// HTTP statuses that indicate a temporary gateway/bank problem rather than a
+// verdict on the payment itself.
+const GATEWAY_TRANSIENT_STATUSES = new Set([429, 502, 503, 504]);
+
+// Check.et returns a human-readable message. Some describe a temporary bank
+// outage ("could not check", "not answering") that is worth retrying; others
+// are definitive ("no payment with this reference") and must not be retried.
+// Transient patterns are matched first so a message like "Do not accept or
+// refuse it yet" is not mistaken for the definitive "Do not accept it".
+const TRANSIENT_MESSAGE_PATTERNS: RegExp[] = [
+  /could not check/i,
+  /couldn'?t check/i,
+  /not answering/i,
+  /no answer/i,
+  /could not reach/i,
+  /couldn'?t reach/i,
+  /receipt service/i,
+  /wait (a moment|a few|shortly)/i,
+  /try again (in a few minutes|later|shortly)/i,
+  /a few minutes/i,
+  /temporar/i,
+  /unavailable/i,
+  /is down/i,
+  /maintenance/i,
+];
+
+function isTransientMessage(message: string): boolean {
+  return message.length > 0 && TRANSIENT_MESSAGE_PATTERNS.some((pattern) => pattern.test(message));
 }

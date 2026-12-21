@@ -140,46 +140,90 @@ export async function POST(request: Request) {
     );
   }
 
-  // ── Step 2: Verify with Check.et ─────────────────────────────────────────
-  let verified: VerifiedPayment;
-  try {
-    verified = await verifyCheckEtTransaction({
-      bank: bank as "telebirr" | "cbe",
-      transactionNumber,
-      // CBE must be queried with the 13-digit receiving account; Telebirr does
-      // not need an account number at all.
-      accountNumber: bank === "cbe" ? configuredReceiver : undefined,
-    });
-  } catch (error) {
-    if (error instanceof CheckEtError && error.duplicate) {
-      // Check.et already verified this reference in an earlier call (for
-      // example our previous attempt timed out after Check.et had processed
-      // it). Trust the booking amount and continue; the DB duplicate check
-      // below still blocks reusing the reference for a different booking.
-      verified = {
-        transactionId: transactionNumber,
-        amount: Number(booking.total_etb),
-        currency: "ETB",
-        status: "verified",
-        transactionDate: null,
-        payerName: null,
-        receiverName: null,
-        bank,
-        isDuplicate: false,
-      };
-    } else {
-      const timedOut = error instanceof CheckEtError && error.timedOut;
-      const message = error instanceof Error ? error.message : "Check.et verification failed.";
-      return NextResponse.json(
+  // ── Step 2: Verify with Check.et (retry transient bank outages) ──────────
+  // The bank's receipt system is often briefly unavailable ("could not
+  // check", "not answering"). Rather than showing the passenger a scary
+  // error, retry within the request budget until the bank gives a definitive
+  // answer: the payment is verified, or there is no such payment.
+  const VERIFY_BUDGET_MS = 50_000;
+  const MAX_VERIFY_ATTEMPTS = 5;
+  const verifyStartedAt = Date.now();
+
+  let verified: VerifiedPayment | null = null;
+  let lastError: unknown = null;
+
+  for (let attempt = 1; attempt <= MAX_VERIFY_ATTEMPTS; attempt += 1) {
+    const remaining = VERIFY_BUDGET_MS - (Date.now() - verifyStartedAt);
+    if (remaining <= 2_500) break;
+
+    try {
+      verified = await verifyCheckEtTransaction(
         {
-          error: timedOut
-            ? "The bank took too long to respond. Your payment is safe — please wait a moment and try again."
-            : message,
-          code: timedOut ? "CHECK_ET_TIMEOUT" : "CHECK_ET_ERROR",
+          bank: bank as "telebirr" | "cbe",
+          transactionNumber,
+          // CBE must be queried with the 13-digit receiving account; Telebirr
+          // does not need an account number at all.
+          accountNumber: bank === "cbe" ? configuredReceiver : undefined,
         },
-        { status: timedOut ? 504 : 400 }
+        { timeoutMs: Math.min(remaining, 45_000) }
       );
+      break;
+    } catch (error) {
+      if (error instanceof CheckEtError && error.duplicate) {
+        // Check.et already verified this reference in an earlier call (for
+        // example our previous attempt timed out after Check.et had processed
+        // it). Trust the booking amount and continue; the DB duplicate check
+        // below still blocks reusing the reference for a different booking.
+        verified = {
+          transactionId: transactionNumber,
+          amount: Number(booking.total_etb),
+          currency: "ETB",
+          status: "verified",
+          transactionDate: null,
+          payerName: null,
+          receiverName: null,
+          bank,
+          isDuplicate: false,
+        };
+        break;
+      }
+
+      lastError = error;
+
+      // Only transient failures (bank temporarily unreachable) are retried;
+      // a definitive "no payment with this reference" is returned right away.
+      const transient = error instanceof CheckEtError && error.transient;
+      if (!transient || attempt >= MAX_VERIFY_ATTEMPTS) break;
+
+      const backoff = Math.min(1_500 * attempt, 4_000);
+      const left = VERIFY_BUDGET_MS - (Date.now() - verifyStartedAt);
+      if (left - backoff <= 2_500) break;
+      await new Promise((resolve) => setTimeout(resolve, backoff));
     }
+  }
+
+  if (!verified) {
+    const timedOut = lastError instanceof CheckEtError && lastError.timedOut;
+    const transient = lastError instanceof CheckEtError && lastError.transient;
+    const rawMessage = lastError instanceof Error ? lastError.message : "";
+
+    const message = timedOut
+      ? "The bank took too long to respond. Your payment is safe — please wait a moment and try again."
+      : transient
+        ? "The bank is temporarily unavailable, so we could not verify your payment yet. Your payment is safe — please try again in a moment."
+        : rawMessage || "Check.et verification failed.";
+
+    return NextResponse.json(
+      {
+        error: message,
+        code: timedOut
+          ? "CHECK_ET_TIMEOUT"
+          : transient
+            ? "CHECK_ET_UNAVAILABLE"
+            : "CHECK_ET_ERROR",
+      },
+      { status: timedOut ? 504 : transient ? 503 : 400 }
+    );
   }
 
   // ── Step 3: Reject duplicates flagged by Check.et ────────────────────────
