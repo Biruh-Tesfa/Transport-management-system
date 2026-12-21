@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
-import { TERMINAL_NAMES } from "@/lib/data";
+import { catalogHasTerminal, catalogLoaded } from "@/lib/route-catalog";
 
 const SESSION_KEY = "menaheriya-demo-super-admin";
 const listeners = new Set<() => void>();
@@ -27,8 +27,13 @@ export function parseDemoSuperAdminSession(raw: string | null): DemoSuperAdminSe
       typeof session.username !== "string" ||
       !session.username.trim() ||
       typeof session.terminalId !== "string" ||
-      !Object.prototype.hasOwnProperty.call(TERMINAL_NAMES, session.terminalId)
+      !session.terminalId
     ) {
+      return null;
+    }
+    // Accept known terminals, or any terminal while the catalog is still loading
+    // so super-admins of newly added terminals stay signed in.
+    if (catalogLoaded() && !catalogHasTerminal(session.terminalId)) {
       return null;
     }
     return { username: session.username, terminalId: session.terminalId };

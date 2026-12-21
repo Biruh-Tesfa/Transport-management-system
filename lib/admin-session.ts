@@ -1,8 +1,11 @@
+"use client";
+
+import { type TerminalId } from "@/lib/data";
 import {
-  getRoute,
-  getRouteBetweenTerminals,
-  type TerminalId,
-} from "@/lib/data";
+  catalogAdminOrigins,
+  catalogGetRoute,
+  catalogGetRouteBetween,
+} from "@/lib/route-catalog";
 
 export const ADMIN_SESSION_KEY = "menaheriya-demo-admin";
 
@@ -15,17 +18,20 @@ export interface DemoAdminSession {
   routeId: string;
 }
 
-export const DEMO_ADMIN_ORIGINS: { id: TerminalId; label: string }[] = [
-  { id: "BAHIRDAR", label: "Bahirdar" },
-  { id: "GONDAR", label: "Gondar (Gonder)" },
-];
+/**
+ * Origin terminals an admin can sign in to. Read from the live catalog so newly
+ * added terminals/routes appear without code changes.
+ */
+export function demoAdminOrigins(): { id: TerminalId; label: string }[] {
+  return catalogAdminOrigins().map((origin) => ({ id: origin.id, label: origin.label }));
+}
 
 export function createDemoAdminSession(
   username: string,
   originTerminalId: TerminalId,
   destinationTerminalId: TerminalId
 ): DemoAdminSession | null {
-  const route = getRouteBetweenTerminals(originTerminalId, destinationTerminalId);
+  const route = catalogGetRouteBetween(originTerminalId, destinationTerminalId);
   if (!route || !username.trim()) return null;
 
   return {
@@ -43,13 +49,26 @@ export function parseDemoAdminSession(stored: string | null): DemoAdminSession |
     if (!value || typeof value !== "object") return null;
 
     const session = value as Partial<DemoAdminSession>;
-    const route = typeof session.routeId === "string" ? getRoute(session.routeId) : undefined;
     if (
       typeof session.username !== "string" ||
       !session.username.trim() ||
-      !route ||
-      route.originTerminalId !== session.originTerminalId ||
-      route.destinationTerminalId !== session.destinationTerminalId
+      typeof session.originTerminalId !== "string" ||
+      !session.originTerminalId ||
+      typeof session.destinationTerminalId !== "string" ||
+      !session.destinationTerminalId ||
+      typeof session.routeId !== "string" ||
+      !session.routeId
+    ) {
+      return null;
+    }
+
+    // When the route is known, make sure it still matches the stored direction.
+    // Unknown routes are trusted so admins of newly added routes stay signed in.
+    const route = catalogGetRoute(session.routeId);
+    if (
+      route &&
+      (route.originTerminalId !== session.originTerminalId ||
+        route.destinationTerminalId !== session.destinationTerminalId)
     ) {
       return null;
     }

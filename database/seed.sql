@@ -102,7 +102,7 @@ WITH service_clock AS (
 ),
 service_day AS (
   SELECT CASE
-    WHEN EXTRACT(HOUR FROM local_now) < 12 THEN local_now::date - 1
+    WHEN EXTRACT(HOUR FROM local_now) < 18 THEN local_now::date - 1
     ELSE local_now::date
   END AS service_date
   FROM service_clock

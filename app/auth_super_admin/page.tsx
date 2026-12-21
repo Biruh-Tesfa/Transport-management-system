@@ -2,19 +2,23 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { TERMINAL_NAMES } from "@/lib/data";
+import { catalogTerminals, useRouteCatalog } from "@/lib/route-catalog";
 import { saveDemoSuperAdminSession } from "@/lib/super-admin-session";
 
-const terminalOptions = Object.entries(TERMINAL_NAMES).sort((a, b) =>
-  a[1].localeCompare(b[1])
-);
-
 export default function SuperAdminSignInPage() {
+  useRouteCatalog();
   const router = useRouter();
-  const [terminalId, setTerminalId] = useState("BAHIRDAR");
+  const terminalOptions = catalogTerminals();
+  const [terminalId, setTerminalId] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+
+  const effectiveTerminalId = terminalOptions.some(
+    (terminal) => terminal.code === terminalId
+  )
+    ? terminalId
+    : terminalOptions[0]?.code ?? "";
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -23,7 +27,10 @@ export default function SuperAdminSignInPage() {
       return;
     }
 
-    saveDemoSuperAdminSession({ username: username.trim(), terminalId });
+    saveDemoSuperAdminSession({
+      username: username.trim(),
+      terminalId: effectiveTerminalId,
+    });
     router.replace("/super-admin");
   };
 
@@ -41,11 +48,11 @@ export default function SuperAdminSignInPage() {
           <label>
             <span>Terminal</span>
             <select
-              value={terminalId}
+              value={effectiveTerminalId}
               onChange={(event) => setTerminalId(event.target.value)}
             >
-              {terminalOptions.map(([id, name]) => (
-                <option key={id} value={id}>{name}</option>
+              {terminalOptions.map((terminal) => (
+                <option key={terminal.code} value={terminal.code}>{terminal.name}</option>
               ))}
             </select>
           </label>

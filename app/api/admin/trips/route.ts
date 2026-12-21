@@ -43,6 +43,9 @@ export async function GET(request: Request) {
   }
 
   const db = getPostgresPool();
+  // Ensure the 6 PM service-day rollover has run so expired departures have
+  // returned their vehicles to the queue before the admin reads this list.
+  await runNoonRollover(db);
   const resolvedRouteId = await resolveRouteId(db, routeId);
   if (!resolvedRouteId) {
     return NextResponse.json({ error: "Route not found." }, { status: 404 });
@@ -54,7 +57,7 @@ export async function GET(request: Request) {
      ),
      service_day AS (
        SELECT CASE
-         WHEN EXTRACT(HOUR FROM local_now) < 12 THEN local_now::date - 1
+         WHEN EXTRACT(HOUR FROM local_now) < 18 THEN local_now::date - 1
          ELSE local_now::date
        END AS service_date
        FROM local_clock

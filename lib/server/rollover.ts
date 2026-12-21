@@ -2,21 +2,10 @@ import "server-only";
 import type { Pool, PoolClient } from "pg";
 import { writeAudit } from "@/lib/server/audit";
 
-type Db = Pool | PoolClient;
-
-type RouteRow = {
-  route_id: string;
-  corridor_id: string;
-  origin_terminal_id: string;
-  destination_terminal_id: string;
-};
-
 type ExpiredTripRow = {
   trip_id: string;
   route_id: string;
   vehicle_id: string;
-  corridor_id: string;
-  origin_terminal_id: string;
   destination_terminal_id: string;
 };
 
@@ -67,47 +56,31 @@ async function ensureWaitingAtEnd(
   );
 }
 
-async function markNotWaiting(
-  client: PoolClient,
-  routeId: string,
-  vehicleId: string
-): Promise<void> {
-  await client.query(
-    `UPDATE vehicle_queue
-     SET status = CASE WHEN status = 'MAINTENANCE' THEN 'MAINTENANCE' ELSE 'OFF_QUEUE' END,
-         queue_position = 0,
-         updated_at = NOW()
-     WHERE route_id = $1 AND vehicle_id = $2 AND status IN ('ASSIGNED', 'WAITING')`,
-    [routeId, vehicleId]
-  );
-}
-
 /**
- * Rolls service-day state at 12:00 PM Africa/Addis_Ababa.
+ * Rolls service-day state at 6:00 PM (18:00) Africa/Addis_Ababa.
  *
  * What it does (idempotent per terminal/day):
  * - Finds trips whose local departure date is before the current service day's "today"
- *   (i.e. expired "today" trips after noon rollover).
- * - For each assigned vehicle, queues it at the parallel/reverse terminal route
- *   (same corridor, swapped origin/destination). If no reverse route exists, it is
- *   re-queued on its source route.
+ *   (i.e. expired "today" trips after the 6 PM rollover).
+ * - Returns each expired trip's assigned vehicle to the end of its own route queue so
+ *   it can be reassigned. A vehicle on MAINTENANCE stays on MAINTENANCE.
  * - Marks those expired trips as DEPARTED so they are not reprocessed.
  *
- * This makes the vehicle handoff automatic and works for any terminals/routes that
- * share a corridor and have an opposite-direction route.
+ * This is generic over routes/terminals: it only uses each trip's own route and its
+ * vehicle, so newly added routes are handled without any extra configuration.
  */
 export async function runNoonRollover(db: Pool): Promise<void> {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
 
-    // Compute current service day in Ethiopia local time (rollover at 12:00 PM).
+    // Compute current service day in Ethiopia local time (rollover at 6:00 PM).
     const clock = await client.query<{ service_date: string }>(
       `WITH local_clock AS (
          SELECT NOW() AT TIME ZONE 'Africa/Addis_Ababa' AS local_now
        )
        SELECT CASE
-         WHEN EXTRACT(HOUR FROM local_now) < 12 THEN (local_now::date - 1)::text
+         WHEN EXTRACT(HOUR FROM local_now) < 18 THEN (local_now::date - 1)::text
          ELSE local_now::date::text
        END AS service_date
        FROM local_clock`
@@ -164,13 +137,13 @@ export async function runNoonRollover(db: Pool): Promise<void> {
        ),
        service_day AS (
          SELECT CASE
-           WHEN EXTRACT(HOUR FROM local_now) < 12 THEN local_now::date - 1
+           WHEN EXTRACT(HOUR FROM local_now) < 18 THEN local_now::date - 1
            ELSE local_now::date
          END AS service_date
          FROM local_clock
        )
        SELECT t.trip_id, t.route_id, t.vehicle_id,
-              r.corridor_id, r.origin_terminal_id, r.destination_terminal_id
+              r.destination_terminal_id
        FROM trip_schedules t
        JOIN routes r ON r.route_id = t.route_id
        CROSS JOIN service_day d
@@ -180,44 +153,28 @@ export async function runNoonRollover(db: Pool): Promise<void> {
        FOR UPDATE OF t`
     );
 
-    // Build reverse-route lookup (corridor + swapped terminals) for all routes.
-    const routes = await client.query<RouteRow>(
-      `SELECT route_id, corridor_id, origin_terminal_id, destination_terminal_id FROM routes`
-    );
-    const reverseByRoute = new Map<string, string>();
-    for (const route of routes.rows) {
-      const reverse = routes.rows.find(
-        (candidate) =>
-          candidate.corridor_id === route.corridor_id &&
-          candidate.origin_terminal_id === route.destination_terminal_id &&
-          candidate.destination_terminal_id === route.origin_terminal_id
-      );
-      if (reverse) reverseByRoute.set(route.route_id, reverse.route_id);
-    }
-
-    // Group by vehicle; if somehow multiple expired trips exist, process once.
+    // Return each expired trip's vehicle to the end of its own route queue so it
+    // becomes available for reassignment. Works for any route: it only needs the
+    // trip's own route and assigned vehicle.
     const vehiclesSeen = new Set<string>();
     for (const trip of expired.rows) {
       if (vehiclesSeen.has(trip.vehicle_id)) continue;
       vehiclesSeen.add(trip.vehicle_id);
 
-      const targetRouteId = reverseByRoute.get(trip.route_id) ?? trip.route_id;
-      // Move vehicle to parallel terminal queue.
-      if (targetRouteId !== trip.route_id) {
-        await markNotWaiting(client, trip.route_id, trip.vehicle_id);
-      }
-      await ensureWaitingAtEnd(client, targetRouteId, trip.vehicle_id);
+      // ensureWaitingAtEnd re-queues an ASSIGNED/OFF_QUEUE row at the FIFO end and
+      // leaves MAINTENANCE vehicles untouched.
+      await ensureWaitingAtEnd(client, trip.route_id, trip.vehicle_id);
 
       await writeAudit({
         client,
-        terminalId: trip.destination_terminal_id, // vehicle arrived here; now queued for reverse
+        terminalId: trip.destination_terminal_id,
         actorLabel: "System rollover",
-        action: "ROLLOVER_QUEUE_TO_PARALLEL",
+        action: "ROLLOVER_QUEUE_RELEASE",
         entity: "vehicles",
         entityId: trip.vehicle_id,
-        before: { routeId: trip.route_id },
-        after: { routeId: targetRouteId, serviceDate },
-        reason: "Noon rollover moved arrived vehicle to parallel terminal queue",
+        before: { routeId: trip.route_id, status: "ASSIGNED" },
+        after: { routeId: trip.route_id, status: "WAITING", serviceDate },
+        reason: "Rollover returned the expired trip's vehicle to its route queue",
       });
     }
 
@@ -229,7 +186,7 @@ export async function runNoonRollover(db: Pool): Promise<void> {
          ),
          service_day AS (
            SELECT CASE
-             WHEN EXTRACT(HOUR FROM local_now) < 12 THEN local_now::date - 1
+             WHEN EXTRACT(HOUR FROM local_now) < 18 THEN local_now::date - 1
              ELSE local_now::date
            END AS service_date
            FROM local_clock
@@ -257,7 +214,7 @@ export async function runNoonRollover(db: Pool): Promise<void> {
       // ignore rollback failure
     }
     // Best-effort: don't crash the request path; log for observability.
-    console.error("Noon rollover failed:", error);
+    console.error("Rollover failed:", error);
   } finally {
     client.release();
   }

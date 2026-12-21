@@ -34,6 +34,9 @@ export async function GET(
 ) {
   const { routeId } = await params;
   const db = getPostgresPool();
+  // Ensure the 6 PM service-day rollover has run so expired departures have
+  // returned their vehicles to the queue before the admin reads it.
+  await runNoonRollover(db);
   const resolvedRouteId = await resolveRouteId(db, routeId);
   if (!resolvedRouteId) {
     return NextResponse.json({ error: "Route not found." }, { status: 404 });

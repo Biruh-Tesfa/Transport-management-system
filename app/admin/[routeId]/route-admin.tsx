@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type AdminTrip, type AdminVehicle } from "@/lib/store";
-import { formatTime, getRoute, TERMINAL_NAMES, type VehicleType } from "@/lib/data";
+import { formatTime, type VehicleType } from "@/lib/data";
+import { catalogGetRoute, catalogTerminalName, useRouteCatalog } from "@/lib/route-catalog";
 import type { TripStatus } from "@/lib/data";
 import DemoLogoutButton from "@/app/components/demo-logout-button";
 import { useDemoAdminSession } from "@/app/components/use-demo-admin-session";
@@ -81,8 +82,8 @@ function ethiopiaDateParts(now: Date) {
 function travelDate(day: "today" | "tomorrow", now: Date): Date {
   const local = ethiopiaDateParts(now);
   const date = new Date(Date.UTC(local.year, local.month - 1, local.day));
-  // Roll over at 12:00 PM (noon) Ethiopia local time.
-  if (local.hour < 12) date.setUTCDate(date.getUTCDate() - 1);
+  // Roll over at 6:00 PM (18:00) Ethiopia local time.
+  if (local.hour < 18) date.setUTCDate(date.getUTCDate() - 1);
   date.setUTCDate(date.getUTCDate() + 1 + (day === "tomorrow" ? 1 : 0));
   return date;
 }
@@ -178,7 +179,8 @@ type ModalKind =
   | null;
 
 export default function RouteAdminClient({ routeId }: { routeId: string }) {
-  const route = getRoute(routeId);
+  useRouteCatalog();
+  const route = catalogGetRoute(routeId);
   const router = useRouter();
 
   const adminSession = useDemoAdminSession();
@@ -639,7 +641,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
           <aside>
             <section className="panel">
               <div className="panel-head-row">
-                <h2>{TERMINAL_NAMES[route.originTerminalId]} vehicle queue</h2>
+                <h2>{catalogTerminalName(route.originTerminalId)} vehicle queue</h2>
                 <button
                   className="primary-small"
                   type="button"

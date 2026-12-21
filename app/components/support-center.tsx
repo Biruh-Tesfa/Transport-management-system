@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
-import { TERMINAL_NAMES } from "@/lib/data";
+import { catalogTerminalName, useRouteCatalog } from "@/lib/route-catalog";
 import { useStore, type SupportThread } from "@/lib/store";
 
 type SupportCenterProps = {
@@ -51,6 +51,7 @@ export default function SupportCenter({
   terminalId,
 }: SupportCenterProps) {
   const { supportThreads, createSupportThread } = useStore();
+  useRouteCatalog();
   const [isOpen, setIsOpen] = useState(false);
   const [requesterName, setRequesterName] = useState("");
   const [requesterContact, setRequesterContact] = useState("");
@@ -127,7 +128,7 @@ export default function SupportCenter({
               <div className="panel-head" style={{ marginBottom: 16 }}>
                 <div>
                   <p className="eyebrow dark" style={{ marginBottom: 4 }}>
-                    {TERMINAL_NAMES[terminalId] ?? terminalId} terminal
+                    {catalogTerminalName(terminalId)} terminal
                   </p>
                   <h2 style={{ margin: 0 }}>Help &amp; complaints</h2>
                 </div>
@@ -204,7 +205,7 @@ export default function SupportCenter({
         <div>
           <h2 style={{ marginBottom: 4 }}>Passenger complaints</h2>
           <span style={{ fontSize: 11, color: "#778096" }}>
-            {TERMINAL_NAMES[terminalId] ?? terminalId} · demo messages stored in this browser
+            {catalogTerminalName(terminalId)} · demo messages stored in this browser
           </span>
         </div>
       </div>

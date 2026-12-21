@@ -2,14 +2,13 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { formatTime, type TripSchedule, type VehicleType } from "@/lib/data";
 import {
-  ALL_ROUTES,
-  TERMINAL_NAMES,
-  formatTime,
-  getRoute,
-  type TripSchedule,
-  type VehicleType,
-} from "@/lib/data";
+  catalogOriginTerminals,
+  catalogTerminalName,
+  catalogTerminalNameAm,
+  useRouteCatalog,
+} from "@/lib/route-catalog";
 import SiteHeader from "@/app/components/site-header";
 import { useDemoAdminSession } from "@/app/components/use-demo-admin-session";
 import SupportCenter from "@/app/components/support-center";
@@ -233,6 +232,12 @@ export default function Home({
   const router = useRouter();
   const storedAdminSession = useDemoAdminSession();
   const adminSession = mode === "admin-passenger" ? storedAdminSession : null;
+  const catalog = useRouteCatalog();
+  const routeById = useMemo(
+    () => new Map(catalog.routes.map((route) => [route.routeId, route])),
+    [catalog.routes]
+  );
+  const originTerminals = catalogOriginTerminals();
 
   useEffect(() => {
     if (mode === "admin-passenger" && !storedAdminSession) {
@@ -241,22 +246,25 @@ export default function Home({
   }, [mode, router, storedAdminSession]);
   const [lang, setLang] = useState<Lang>("EN");
   const [travelDay, setTravelDay] = useState<"today" | "tomorrow">("today");
-  const [passengerOrigin, setPassengerOrigin] = useState<"BAHIRDAR" | "GONDAR">("BAHIRDAR");
+  const [passengerOrigin, setPassengerOrigin] = useState("BAHIRDAR");
   const [destination, setDestination] = useState("all");
   const [vehicleFilter, setVehicleFilter] = useState("all");
   const todayLabel = useSyncExternalStore(emptySubscribe, getTodayLabel, () => "Today");
   const tomorrowLabel = useSyncExternalStore(emptySubscribe, getTomorrowLabel, () => "Tomorrow");
   const activeDestination = adminSession?.routeId ?? destination;
-  const originTerminalId = adminSession?.originTerminalId ?? passengerOrigin;
+  const originTerminalId =
+    adminSession?.originTerminalId ??
+    (originTerminals.some((terminal) => terminal.code === passengerOrigin)
+      ? passengerOrigin
+      : originTerminals[0]?.code ?? passengerOrigin);
   const visibleRoutes = adminSession
-    ? ALL_ROUTES.filter((route) => route.routeId === adminSession.routeId)
-    : ALL_ROUTES.filter((route) => route.originTerminalId === originTerminalId);
+    ? catalog.routes.filter((route) => route.routeId === adminSession.routeId)
+    : catalog.routes.filter((route) => route.originTerminalId === originTerminalId);
   const activeRoute = visibleRoutes.find(
     (route) => route.routeId === activeDestination
   );
-  const originName = TERMINAL_NAMES[originTerminalId];
-  const originNameAm =
-    originTerminalId === "GONDAR" ? "ጎንደር" : "ባህር ዳር";
+  const originName = catalogTerminalName(originTerminalId);
+  const originNameAm = catalogTerminalNameAm(originTerminalId);
   // booking flow
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
   const [qty, setQty] = useState(1);
@@ -338,6 +346,9 @@ export default function Home({
   const trips = useMemo(
     () =>
       scheduleTrips.filter((trip) => {
+        // Skip departures whose route is not in the catalog yet. This covers the
+        // moment a newly added route's trips arrive before /api/routes resolves.
+        if (!routeById.has(trip.routeId)) return false;
         if (activeDestination !== "all" && trip.routeId !== activeDestination) {
           return false;
         }
@@ -346,16 +357,18 @@ export default function Home({
         }
         return true;
       }),
-    [scheduleTrips, activeDestination, vehicleFilter]
+    [scheduleTrips, activeDestination, vehicleFilter, routeById]
   );
   const statusTrips = scheduleTrips.filter(
     (trip) =>
-      getRoute(trip.routeId)?.originTerminalId === originTerminalId &&
+      routeById.get(trip.routeId)?.originTerminalId === originTerminalId &&
       (!adminSession || trip.routeId === adminSession.routeId)
   );
   const selectedTrip =
     scheduleTrips.find((trip) => trip.tripId === selectedTripId) ?? null;
-  const selectedRoute = selectedTrip ? getRoute(selectedTrip.routeId) : null;
+  const selectedRoute = selectedTrip
+    ? routeById.get(selectedTrip.routeId) ?? null
+    : null;
   const selectedVehicle = selectedTrip?.vehicle ?? null;
   const pendingStale = pendingBooking ? isPendingCheckoutStale(pendingBooking) : false;
 
@@ -506,7 +519,7 @@ export default function Home({
         quantity: qty,
         names: trimmedNames,
         totalEtb: Number(paymentResult.totalEtb),
-        routeName: getRoute(selectedTrip.routeId)?.name ?? selectedTrip.routeId,
+        routeName: routeById.get(selectedTrip.routeId)?.name ?? selectedTrip.routeId,
         departureLabel: `${formatTime(selectedTrip.launchHour, selectedTrip.launchMinute)} ${selectedTrip.periodLabel}`,
         lockExpiresAt: paymentResult.lockExpiresAt ?? undefined,
       };
@@ -703,7 +716,7 @@ export default function Home({
                   value={originTerminalId}
                   onChange={(e) => {
                     if (adminSession) return;
-                    setPassengerOrigin(e.target.value as "BAHIRDAR" | "GONDAR");
+                    setPassengerOrigin(e.target.value);
                     setDestination("all");
                     setVehicleFilter("all");
                   }}
@@ -712,14 +725,11 @@ export default function Home({
                   {adminSession ? (
                     <option value={originTerminalId}>{originName}</option>
                   ) : (
-                    <>
-                      <option value="BAHIRDAR">
-                        {lang === "EN" ? "Bahirdar" : "ባህር ዳር"}
+                    originTerminals.map((terminal) => (
+                      <option key={terminal.code} value={terminal.code}>
+                        {lang === "EN" ? terminal.name : terminal.nameAm}
                       </option>
-                      <option value="GONDAR">
-                        {lang === "EN" ? "Gondar (Gonder)" : "ጎንደር"}
-                      </option>
-                    </>
+                    ))
                   )}
                 </select>
               </div>
@@ -844,7 +854,7 @@ export default function Home({
           ) : (
             <div className="trip-list">
               {trips.map((trip) => {
-                const route = getRoute(trip.routeId)!;
+                const route = routeById.get(trip.routeId)!;
                 const vehicle = trip.vehicle;
                 const isFull = trip.status === "FULL" || trip.remainingSeats === 0;
                 const isScarce = trip.remainingSeats > 0 && trip.remainingSeats <= 3;
@@ -1014,8 +1024,8 @@ export default function Home({
             </div>
             <p>
               {lang === "EN"
-                ? "Booking window opens 12:00 PM EAT"
-                : "ቦታ ማስያዝ 12:00 ቀን ይጀምራል"}
+                ? "Booking window opens 6:00 PM EAT"
+                : "ቦታ ማስያዝ 6:00 ማታ ይጀምራል"}
             </p>
             <div className="status-grid">
               <div>

@@ -1,17 +1,61 @@
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { formatTime, getRoute } from "@/lib/data";
-import { useStore } from "@/lib/store";
+import { formatTime } from "@/lib/data";
 
 const DRIVER_SESSION_KEY = "menaheriya-demo-driver";
 
 type DriverSession = {
   username: string;
-  vehicleId: string;
   plateNumber: string;
+};
+
+type ManifestPassenger = {
+  passengerEntryId: string;
+  fullName: string;
+  phone: string;
+  boarded: boolean;
+};
+
+type ManifestBooking = {
+  bookingId: string;
+  buyerName: string;
+  buyerPhone: string;
+  ticketQuantity: number;
+  totalEtb: number;
+  status: string;
+  passengers: ManifestPassenger[];
+  boardedCount: number;
+  allBoarded: boolean;
+};
+
+type ManifestTrip = {
+  tripId: string;
+  routeId: string;
+  routeName: string;
+  travelDay: "today" | "tomorrow";
+  launchHour: number;
+  launchMinute: number;
+  periodLabel: string;
+  fareEtb: number;
+  totalSeats: number;
+  remainingSeats: number;
+  status: string;
+  bookings: ManifestBooking[];
+};
+
+type Manifest = {
+  vehicle: {
+    vehicleId: string;
+    plateNumber: string;
+    type: string;
+    seatCapacity: number;
+    mahberat: string;
+    homeTerminalCode: string | null;
+  };
+  trips: ManifestTrip[];
 };
 
 function subscribeToDriverSession(listener: () => void) {
@@ -39,15 +83,13 @@ function parseDriverSession(snapshot: string | null): DriverSession | null {
     if (
       typeof session.username !== "string" ||
       !session.username.trim() ||
-      typeof session.vehicleId !== "string" ||
-      !session.vehicleId ||
       typeof session.plateNumber !== "string" ||
       !session.plateNumber.trim()
     ) {
       return null;
     }
 
-    return session as DriverSession;
+    return { username: session.username, plateNumber: session.plateNumber };
   } catch {
     return null;
   }
@@ -55,39 +97,82 @@ function parseDriverSession(snapshot: string | null): DriverSession | null {
 
 export default function DriverManifestPage() {
   const router = useRouter();
-  const store = useStore();
   const snapshot = useSyncExternalStore(
     subscribeToDriverSession,
     getDriverSessionSnapshot,
     getDriverSessionServerSnapshot
   );
   const session = useMemo(() => parseDriverSession(snapshot), [snapshot]);
-  const vehicle = session
-    ? store.vehicles.find(
-        (entry) =>
-          entry.vehicleId === session.vehicleId &&
-          entry.plateNumber.toUpperCase() === session.plateNumber.toUpperCase()
-      )
-    : undefined;
-  const assignedTrips = vehicle
-    ? store.trips
-        .filter(
-          (trip) =>
-            trip.vehicleId === vehicle.vehicleId &&
-            trip.status !== "CANCELLED" &&
-            trip.status !== "DEPARTED"
-        )
-        .sort(
-          (a, b) =>
-            (a.travelDay === "today" ? 0 : 1) -
-              (b.travelDay === "today" ? 0 : 1) ||
-            a.launchHour * 60 +
-              a.launchMinute -
-              (b.launchHour * 60 + b.launchMinute)
-        )
-    : [];
 
-  if (!session || !vehicle) {
+  const [manifest, setManifest] = useState<Manifest | null>(null);
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
+
+  const loadManifest = useCallback(async (plate: string) => {
+    setLoading(true);
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/driver/manifest?plate=${encodeURIComponent(plate)}`,
+        { cache: "no-store" }
+      );
+      if (response.status === 404) {
+        setManifest(null);
+        setMessage("No vehicle with that plate number is registered.");
+        return;
+      }
+      if (!response.ok) {
+        setManifest(null);
+        setMessage("Could not load your manifest. Please try again.");
+        return;
+      }
+      setManifest((await response.json()) as Manifest);
+    } catch {
+      setManifest(null);
+      setMessage("Could not load your manifest. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    // Defer so the effect body does not call setState synchronously.
+    const timer = window.setTimeout(() => {
+      void loadManifest(session.plateNumber);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [session, loadManifest]);
+
+  const verifyBooking = async (bookingId: string) => {
+    if (!session) return;
+    setBusyBookingId(bookingId);
+    setMessage("");
+    try {
+      const response = await fetch("/api/driver/board", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          plate: session.plateNumber,
+          bookingId,
+          actorLabel: session.username,
+        }),
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as { error?: string } | null;
+        setMessage(data?.error ?? "Could not verify this booking. Please try again.");
+        return;
+      }
+      await loadManifest(session.plateNumber);
+    } catch {
+      setMessage("Could not verify this booking. Please try again.");
+    } finally {
+      setBusyBookingId(null);
+    }
+  };
+
+  if (!session) {
     return (
       <main className="auth-screen">
         <section className="auth-message demo-login-card">
@@ -101,12 +186,16 @@ export default function DriverManifestPage() {
     );
   }
 
+  const trips = manifest?.trips ?? [];
+
   return (
     <main className="portal">
       <div className="portal-layout">
         <div className="portal-heading">
           <div>
-            <p className="eyebrow">Assigned vehicle · {vehicle.plateNumber}</p>
+            <p className="eyebrow">
+              Assigned vehicle · {manifest?.vehicle.plateNumber ?? session.plateNumber}
+            </p>
             <h1>My passenger manifest</h1>
           </div>
           <button
@@ -122,38 +211,89 @@ export default function DriverManifestPage() {
         </div>
 
         <p className="panel" style={{ fontSize: 13 }}>
-          This page only shows departures assigned to your vehicle.
+          Every confirmed booking on your departures is listed here with the
+          passenger&apos;s name, phone number and booking ID. When a passenger
+          arrives, check their booking ID and name, then tap Verify to board them.
         </p>
 
-        {assignedTrips.length === 0 ? (
+        {message ? (
+          <p role="alert" className="login-error">
+            {message}
+          </p>
+        ) : null}
+
+        {loading && !manifest ? (
+          <section className="panel empty-state">
+            <h2>Loading your manifest…</h2>
+          </section>
+        ) : trips.length === 0 ? (
           <section className="panel empty-state">
             <h2>No departures assigned</h2>
             <p>
-              Your manifest will appear after an admin assigns this vehicle to
-              a departure.
+              Your manifest will appear after an admin assigns this vehicle to a
+              departure.
             </p>
           </section>
         ) : (
           <div className="portal-grid">
-            {assignedTrips.map((trip) => {
-              const route = getRoute(trip.routeId);
-              return (
-                <section className="panel" key={trip.tripId}>
-                  <p className="eyebrow">
-                    {trip.travelDay === "today" ? "Today" : "Tomorrow"} ·{" "}
-                    {formatTime(trip.launchHour, trip.launchMinute)}
-                  </p>
-                  <h2>{route?.name ?? "Assigned route"}</h2>
-                  <p>
-                    {trip.remainingSeats} available of {trip.totalSeats} seats
-                  </p>
-                  <p className="status-pill">{trip.status}</p>
-                  <p className="empty-state">
-                    Passenger records are not available in this demo page yet.
-                  </p>
-                </section>
-              );
-            })}
+            {trips.map((trip) => (
+              <section className="panel" key={trip.tripId}>
+                <p className="eyebrow">
+                  {trip.travelDay === "today" ? "Today" : "Tomorrow"} ·{" "}
+                  {formatTime(trip.launchHour, trip.launchMinute)} · {trip.periodLabel}
+                </p>
+                <h2>{trip.routeName}</h2>
+                <p>
+                  {trip.remainingSeats} available of {trip.totalSeats} seats ·{" "}
+                  {trip.status}
+                </p>
+
+                {trip.bookings.length === 0 ? (
+                  <p className="empty-state">No confirmed bookings yet.</p>
+                ) : (
+                  <ul className="manifest-bookings">
+                    {trip.bookings.map((booking) => (
+                      <li key={booking.bookingId} className="manifest-booking">
+                        <div className="manifest-booking-head">
+                          <strong>{booking.buyerName}</strong>
+                          <span className="status-pill">
+                            {booking.boardedCount}/{booking.ticketQuantity} boarded
+                          </span>
+                        </div>
+                        <p className="manifest-booking-ref">
+                          Booking ID: {booking.bookingId}
+                        </p>
+                        <p className="manifest-booking-ref">
+                          Phone: {booking.buyerPhone}
+                        </p>
+                        <p className="manifest-booking-ref">{booking.totalEtb} ETB</p>
+                        <ul className="manifest-passengers">
+                          {booking.passengers.map((passenger) => (
+                            <li key={passenger.passengerEntryId}>
+                              {passenger.fullName}
+                              {passenger.phone ? ` · ${passenger.phone}` : ""}
+                              {passenger.boarded ? " ✓ boarded" : ""}
+                            </li>
+                          ))}
+                        </ul>
+                        <button
+                          className="primary-button"
+                          type="button"
+                          disabled={booking.allBoarded || busyBookingId === booking.bookingId}
+                          onClick={() => verifyBooking(booking.bookingId)}
+                        >
+                          {booking.allBoarded
+                            ? "Verified ✓"
+                            : busyBookingId === booking.bookingId
+                              ? "Verifying…"
+                              : "Verify & board"}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ))}
           </div>
         )}
       </div>

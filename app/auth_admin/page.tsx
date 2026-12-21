@@ -5,32 +5,46 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   createDemoAdminSession,
-  DEMO_ADMIN_ORIGINS,
+  demoAdminOrigins,
   saveDemoAdminSession,
 } from "@/lib/admin-session";
-import { ALL_ROUTES, TERMINAL_NAMES, type TerminalId } from "@/lib/data";
+import { type TerminalId } from "@/lib/data";
+import {
+  catalogRoutesForOrigin,
+  catalogTerminalName,
+  useRouteCatalog,
+} from "@/lib/route-catalog";
 
 export default function AuthAdminPage() {
+  useRouteCatalog();
   const router = useRouter();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [origin, setOrigin] = useState<TerminalId>("BAHIRDAR");
-  const [destination, setDestination] = useState("GONDAR");
+  const origins = demoAdminOrigins();
+  const [origin, setOrigin] = useState<TerminalId>(origins[0]?.id ?? "");
+  const [destination, setDestination] = useState("");
   const [error, setError] = useState("");
 
-  const destinations = ALL_ROUTES.filter((route) => route.originTerminalId === origin);
+  const destinations = catalogRoutesForOrigin(origin);
+  const effectiveDestination = destinations.some(
+    (route) => route.destinationTerminalId === destination
+  )
+    ? destination
+    : destinations[0]?.destinationTerminalId ?? "";
 
   const handleOriginChange = (nextOrigin: TerminalId) => {
-    const nextDestinations = ALL_ROUTES.filter(
-      (route) => route.originTerminalId === nextOrigin
-    );
+    const nextDestinations = catalogRoutesForOrigin(nextOrigin);
     setOrigin(nextOrigin);
     setDestination(nextDestinations[0]?.destinationTerminalId ?? "");
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const session = createDemoAdminSession(username, origin, destination);
+    const session = createDemoAdminSession(
+      username,
+      origin,
+      effectiveDestination
+    );
     if (!password.trim() || !session) {
       setError("Enter a username and password, then choose a valid route.");
       return;
@@ -74,9 +88,9 @@ export default function AuthAdminPage() {
             <span>Origin terminal</span>
             <select
               value={origin}
-              onChange={(event) => handleOriginChange(event.target.value as TerminalId)}
+              onChange={(event) => handleOriginChange(event.target.value)}
             >
-              {DEMO_ADMIN_ORIGINS.map((terminal) => (
+              {origins.map((terminal) => (
                 <option key={terminal.id} value={terminal.id}>
                   {terminal.label}
                 </option>
@@ -86,12 +100,12 @@ export default function AuthAdminPage() {
           <label>
             <span>To / destination</span>
             <select
-              value={destination}
+              value={effectiveDestination}
               onChange={(event) => setDestination(event.target.value)}
             >
               {destinations.map((route) => (
                 <option key={route.routeId} value={route.destinationTerminalId}>
-                  {TERMINAL_NAMES[route.destinationTerminalId] ?? route.destination}
+                  {catalogTerminalName(route.destinationTerminalId)}
                 </option>
               ))}
             </select>

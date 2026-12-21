@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { ALL_ROUTES, TERMINAL_NAMES, type TripSchedule, type VehicleType } from "@/lib/data";
+import { type TripSchedule, type VehicleType } from "@/lib/data";
 import { getPostgresPool } from "@/lib/server/db";
+import { loadCatalog } from "@/lib/server/catalog";
 import { runNoonRollover } from "@/lib/server/rollover";
 
 type TripRow = {
@@ -37,26 +38,31 @@ export async function GET(request: Request) {
   if (day !== "today" && day !== "tomorrow") {
     return NextResponse.json({ error: "Day must be today or tomorrow." }, { status: 400 });
   }
-  if (!Object.hasOwn(TERMINAL_NAMES, origin)) {
-    return NextResponse.json({ error: "Unknown origin terminal." }, { status: 400 });
-  }
 
   try {
     const db = getPostgresPool();
     await runNoonRollover(db);
+
+    // The database catalog is the source of truth for terminals and routes, so
+    // newly added routes are served without any code change.
+    const catalog = await loadCatalog(db);
+    const originTerminal = catalog.terminals.find((terminal) => terminal.code === origin);
+    if (!originTerminal) {
+      return NextResponse.json({ error: "Unknown origin terminal." }, { status: 400 });
+    }
     const result = await db.query<TripRow>(
       `WITH local_clock AS (
          SELECT NOW() AT TIME ZONE 'Africa/Addis_Ababa' AS local_now
        ),
        service_day AS (
          SELECT CASE
-           WHEN EXTRACT(HOUR FROM local_now) < 12 THEN local_now::date - 1
+           WHEN EXTRACT(HOUR FROM local_now) < 18 THEN local_now::date - 1
            ELSE local_now::date
          END AS service_date
          FROM local_clock
        )
        SELECT t.trip_id,
-              r.public_code AS route_code,
+              COALESCE(r.public_code, r.route_id::text) AS route_code,
               v.vehicle_id,
               v.plate_number,
               v.type AS vehicle_type,
@@ -115,10 +121,10 @@ export async function GET(request: Request) {
     }));
 
     return NextResponse.json({
-      terminal: TERMINAL_NAMES[origin],
+      terminal: originTerminal.name,
       travelDay: day,
       trips,
-      routes: ALL_ROUTES.filter((route) => route.originTerminalId === origin),
+      routes: catalog.routes.filter((route) => route.originTerminalId === origin),
     });
   } catch (error) {
     console.error("Could not load departures from PostgreSQL.", error);

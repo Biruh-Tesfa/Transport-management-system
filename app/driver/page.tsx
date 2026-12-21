@@ -3,13 +3,11 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useStore } from "@/lib/store";
 
 const DRIVER_SESSION_KEY = "menaheriya-demo-driver";
 
 export default function DriverSignInPage() {
   const router = useRouter();
-  const { vehicles } = useStore();
   const [plateNumber, setPlateNumber] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -17,16 +15,8 @@ export default function DriverSignInPage() {
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const vehicle = vehicles.find(
-      (entry) =>
-        entry.plateNumber.toUpperCase() === plateNumber.trim().toUpperCase()
-    );
-    if (!vehicle) {
-      setError("No vehicle with that plate number is registered.");
-      return;
-    }
-    if (!username.trim() || !password.trim()) {
-      setError("Enter a username and password.");
+    if (!plateNumber.trim() || !username.trim() || !password.trim()) {
+      setError("Enter your vehicle plate, username, and password.");
       return;
     }
 
@@ -34,8 +24,7 @@ export default function DriverSignInPage() {
       DRIVER_SESSION_KEY,
       JSON.stringify({
         username: username.trim(),
-        vehicleId: vehicle.vehicleId,
-        plateNumber: vehicle.plateNumber,
+        plateNumber: plateNumber.trim().toUpperCase(),
       })
     );
     router.replace("/driver-page");

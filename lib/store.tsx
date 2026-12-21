@@ -24,16 +24,18 @@ import {
 } from "react";
 import {
   BAHIRDAR_VEHICLES,
-  ALL_ROUTES,
   SEED_TRIPS,
-  TERMINAL_NAMES,
   type Vehicle,
   type TripSchedule,
   type TripStatus,
   type QueueStatus,
   formatTime,
-  getRoute,
 } from "@/lib/data";
+import {
+  catalogGetRoute as getRoute,
+  catalogHasTerminal,
+  catalogRoutes,
+} from "@/lib/route-catalog";
 import {
   readDemoState,
   getDemoStorageErrorServerSnapshot,
@@ -163,8 +165,8 @@ function getEthiopiaServiceDate(now: Date): string {
   const day = Number(getPart("day"));
   const hour = Number(getPart("hour"));
   const serviceDay = new Date(Date.UTC(year, month - 1, day));
-  // Roll over at 12:00 PM (noon) Ethiopia local time.
-  if (hour < 12) serviceDay.setUTCDate(serviceDay.getUTCDate() - 1);
+  // Roll over at 6:00 PM (18:00) Ethiopia local time.
+  if (hour < 18) serviceDay.setUTCDate(serviceDay.getUTCDate() - 1);
   return serviceDay.toISOString().slice(0, 10);
 }
 
@@ -219,7 +221,7 @@ function persistenceErrorText(error: unknown): string {
 
 function createInitialRouteQueues(): Record<string, RouteQueue> {
   return Object.fromEntries(
-    ALL_ROUTES.map((route) => {
+    catalogRoutes().map((route) => {
       const fleet = BAHIRDAR_VEHICLES.filter(
         (vehicle) => vehicle.corridorId === route.corridorId
       );
@@ -418,74 +420,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setServiceDate(currentServiceDate);
     setTrips(promotedTrips);
 
-    // After the day ends, vehicles that completed today's trips should be queued
-    // at their parallel (reverse-direction) terminal for the next service.
+    // After the day ends, vehicles that completed today's trips return to their
+    // own route queue (end of the FIFO line) so they can be reassigned.
     if (expiredTrips.length > 0) {
       setRouteQueues((previous) => {
         let next = previous;
         for (const trip of expiredTrips) {
           if (!trip.vehicleId) continue;
-          const route = getRoute(trip.routeId);
-          if (!route) continue;
-          const reverseRoute = ALL_ROUTES.find(
-            (candidate) =>
-              candidate.corridorId === route.corridorId &&
-              candidate.originTerminalId === route.destinationTerminalId &&
-              candidate.destinationTerminalId === route.originTerminalId
-          );
-
-          const sourceRouteId = trip.routeId;
-          const targetRouteId = reverseRoute?.routeId ?? sourceRouteId;
-
-          const ensureCloned = () => {
-            if (next === previous) next = { ...previous };
+          const routeId = trip.routeId;
+          const queue =
+            (next === previous ? previous[routeId] : next[routeId]) ?? previous[routeId];
+          if (!queue) continue;
+          if (queue.statusByVehicleId[trip.vehicleId] === "MAINTENANCE") continue;
+          if (next === previous) next = { ...previous };
+          const currentQueue = next[routeId];
+          next[routeId] = {
+            ...currentQueue,
+            order: [...currentQueue.order.filter((id) => id !== trip.vehicleId), trip.vehicleId],
+            statusByVehicleId: {
+              ...currentQueue.statusByVehicleId,
+              [trip.vehicleId]: "WAITING",
+            },
           };
-
-          // Remove/clear assignment from the source route queue.
-          const sourceQueue = (next === previous ? previous[sourceRouteId] : next[sourceRouteId]) ?? previous[sourceRouteId];
-          if (sourceQueue && sourceQueue.statusByVehicleId[trip.vehicleId] === "ASSIGNED") {
-            ensureCloned();
-            const currentSource = next[sourceRouteId];
-            next[sourceRouteId] = {
-              ...currentSource,
-              order: currentSource.order.filter((id) => id !== trip.vehicleId),
-              statusByVehicleId: {
-                ...currentSource.statusByVehicleId,
-                [trip.vehicleId]: targetRouteId === sourceRouteId ? "WAITING" : "OFF_QUEUE",
-              },
-            };
-          }
-
-          // Add to the parallel terminal's route queue (end of waiting line).
-          const targetQueue = (next === previous ? previous[targetRouteId] : next[targetRouteId]) ?? previous[targetRouteId];
-          if (targetQueue) {
-            const targetStatus = targetQueue.statusByVehicleId[trip.vehicleId];
-            // Only auto-queue if not already waiting/assigned/maintenance on target.
-            if (targetStatus !== "WAITING" && targetStatus !== "ASSIGNED" && targetStatus !== "MAINTENANCE") {
-              ensureCloned();
-              const currentTarget = next[targetRouteId];
-              next[targetRouteId] = {
-                ...currentTarget,
-                order: [...currentTarget.order.filter((id) => id !== trip.vehicleId), trip.vehicleId],
-                statusByVehicleId: {
-                  ...currentTarget.statusByVehicleId,
-                  [trip.vehicleId]: "WAITING",
-                },
-              };
-            } else if (targetStatus === "ASSIGNED") {
-              // Shouldn't happen for an expired trip, but release it to waiting.
-              ensureCloned();
-              const currentTarget = next[targetRouteId];
-              next[targetRouteId] = {
-                ...currentTarget,
-                order: [...currentTarget.order.filter((id) => id !== trip.vehicleId), trip.vehicleId],
-                statusByVehicleId: {
-                  ...currentTarget.statusByVehicleId,
-                  [trip.vehicleId]: "WAITING",
-                },
-              };
-            }
-          }
         }
         return next;
       });
@@ -533,7 +489,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [hydrated, rollOverServiceDay, storageReady]);
 
   const addAudit = useCallback((entry: Omit<AuditEntry, "id" | "time" | "terminalId"> & { terminalId?: string | null }) => {
-    const route = ALL_ROUTES.find(
+    const route = catalogRoutes().find(
       (candidate) => candidate.routeId === entry.routeLabel || candidate.name === entry.routeLabel
     );
     setAudit((prev) => [
@@ -1015,7 +971,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const createSupportThread: StoreActions["createSupportThread"] = useCallback(
     (input) => {
-      if (!Object.prototype.hasOwnProperty.call(TERMINAL_NAMES, input.terminalId)) {
+      if (!catalogHasTerminal(input.terminalId)) {
         return { error: "Choose a valid terminal." };
       }
       if (!input.requesterName.trim()) return { error: "Enter your name." };

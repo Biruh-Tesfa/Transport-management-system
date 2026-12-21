@@ -4,7 +4,11 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SupportCenter from "@/app/components/support-center";
-import { ALL_ROUTES, TERMINAL_NAMES } from "@/lib/data";
+import {
+  catalogRoutesForOrigin,
+  catalogTerminalName,
+  useRouteCatalog,
+} from "@/lib/route-catalog";
 import { useStore } from "@/lib/store";
 import {
   clearDemoSuperAdminSession,
@@ -15,6 +19,7 @@ import {
 } from "@/lib/super-admin-session";
 
 export default function SuperAdminPage() {
+  useRouteCatalog();
   const router = useRouter();
   const sessionSnapshot = useSyncExternalStore(
     subscribeToDemoSuperAdminSession,
@@ -49,10 +54,8 @@ export default function SuperAdminPage() {
     return <main className="auth-screen"><p role="status">Checking demo super-admin session...</p></main>;
   }
 
-  const terminalName = TERMINAL_NAMES[session.terminalId] ?? session.terminalId;
-  const terminalRoutes = ALL_ROUTES.filter(
-    (route) => route.originTerminalId === session.terminalId
-  );
+  const terminalName = catalogTerminalName(session.terminalId);
+  const terminalRoutes = catalogRoutesForOrigin(session.terminalId);
 
   return (
     <main className="portal">
