@@ -163,9 +163,10 @@ CREATE TABLE payment_transactions (
   checkout_url        TEXT,
   amount_etb          NUMERIC(10,2) NOT NULL CHECK (amount_etb >= 0),
   status              payment_status NOT NULL DEFAULT 'INITIATED',
-  webhook_event_id    VARCHAR(120) UNIQUE,
+webhook_event_id VARCHAR(120) UNIQUE,
   webhook_verified_at TIMESTAMPTZ,
-  created_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+  paid_at          TIMESTAMPTZ,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE refunds (

@@ -31,6 +31,29 @@ Operational demo state is saved in browser `localStorage` and shared between tab
 
 Passenger departures and bookings use PostgreSQL. Booking creation reserves seats transactionally, creates a Payo order, and redirects the passenger to the returned payment URL. Only a verified Payo webhook with the expected amount can mark a booking paid. The other demo administration and driver authentication flows are not yet production-ready.
 
+## Time normalization (UTC vs EAT)
+
+Ethiopian bank receipts and some gateways log timestamps in EAT (UTC+3) without an offset, while APIs and cloud servers commonly use UTC (Z). The Payo webhook normalizes every payment timestamp before freshness checks:
+
+- Explicit zones (`Z`, `UTC`, `GMT`, `EAT`, `CAT`, `+hh:mm`, `+hhmm`) are honored as-is. A UTC value is never reinterpreted as EAT.
+- Zone-less ISO timestamps and date-only values are treated as EAT (`+03:00`) by default. If a gateway returns UTC without an offset, set `TIMESTAMP_ASSUMED_OFFSET=Z`.
+- Unix epoch numbers/strings (seconds, milliseconds, microseconds, nanoseconds) are accepted; the unit is inferred from magnitude.
+- Parsed values are compared as Unix epoch milliseconds, never string dates, and written to `payment_transactions.paid_at` (TIMESTAMPTZ, normalized UTC) for audit. `webhook_verified_at` remains the processing time.
+- `PAYMENT_TIME_WINDOW_MINUTES` (default 30) is the maximum acceptable age. `PAYMENT_CLOCK_SKEW_SECONDS` (default 300) allows small clock drift in both directions. A payment more than the skew in the future is treated as a parser/timezone anomaly and sent to refund review, not confirmed.
+- Confirmation still requires a valid signature, an existing booking/payment row, and an amount within tolerance. Timestamps are a freshness check, not the primary identity check.
+
+Keep the host clock synchronized with NTP and set the server timezone to UTC. The webhook no longer interprets zone-less strings using the server timezone, but freshness still depends on the server clock being accurate.
+
+For an existing database, run the additive migration once:
+
+```bash
+psql "$DATABASE_URL" -f database/migrations/001_add_payment_timestamp.sql
+```
+
+New installs get `paid_at` from `database/schema.sql` (or `database/payo_tables.sql`).
+
+Run the time tests with `npm test` (Node 23.6+; the flag is included for Node 22.6+). The suite covers explicit UTC vs EAT, zone-less defaults, numeric epochs, invalid input, freshness boundaries, and status resolution.
+
 ## Database
 
 The backend is designed for one PostgreSQL database, `menaheriya_transport`; separate databases are not needed. `database/schema.sql` creates the tables and indexes for terminals, corridors/routes, users and access, vehicles and per-route queues, trip schedules, daily settings/rollover records, bookings/passengers, payments/refunds, audit logs, support, and notifications.

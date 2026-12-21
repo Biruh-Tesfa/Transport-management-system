@@ -245,6 +245,7 @@ CREATE TABLE payment_transactions (
   status payment_status NOT NULL DEFAULT 'INITIATED',
   webhook_event_id VARCHAR(120) UNIQUE,
   webhook_verified_at TIMESTAMPTZ,
+  paid_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

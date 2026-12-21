@@ -1,21 +1,40 @@
 import { NextResponse } from "next/server";
 import { verifyPayoWebhook } from "@/lib/server/payo";
 import { getPostgresPool } from "@/lib/server/db";
+import {
+  EAST_AFRICA_OFFSET,
+  classifyPaymentTime,
+  parseGatewayTimestamp,
+  resolvePaymentStatus,
+} from "@/lib/server/time";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseTimestamp(value: unknown, forceEastAfrica = false): number {
-  if (typeof value !== "string") return Number.NaN;
-  let trimmed = value.trim();
-  if (!trimmed) return Number.NaN;
-  if (forceEastAfrica) {
-    trimmed = trimmed.replace(/(?:Z|[+-]\d{2}:?\d{2})$/i, "");
-    return Date.parse(`${trimmed}+03:00`);
+function extractRecord(value: unknown): Record<string, unknown> | null {
+  if (isRecord(value)) return value;
+  if (typeof value !== "string") return null;
+  try {
+    const parsed = JSON.parse(value);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
   }
-  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) return Date.parse(trimmed);
-  return Date.parse(`${trimmed}+03:00`);
+}
+
+function firstTimestampField(
+  source: Record<string, unknown> | null,
+  keys: string[]
+): { value: unknown; field: string | null } {
+  if (!source) return { value: null, field: null };
+  for (const key of keys) {
+    const value = source[key];
+    if (value !== undefined && value !== null && value !== "") {
+      return { value, field: key };
+    }
+  }
+  return { value: null, field: null };
 }
 
 type BookingRow = {
@@ -54,7 +73,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unexpected payload shape." }, { status: 400 });
   }
 
-  const { orderId, status, amount, extractedData } = payload;
+  const { orderId, status, amount } = payload;
 
   const metadata = isRecord(payload.metadata) ? payload.metadata : null;
   const payloadBookingId =
@@ -71,22 +90,55 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid amount." }, { status: 400 });
   }
 
-  const transactionRef =
-    isRecord(extractedData) && typeof extractedData.transactionRef === "string"
-      ? extractedData.transactionRef
-      : null;
-  const paymentDateValue = isRecord(extractedData)
-    ? extractedData.paymentDate ??
-      extractedData.payment_date ??
-      extractedData.transactionDate ??
-      extractedData.transaction_date
-    : null;
-  const providerValue = isRecord(extractedData)
-    ? extractedData.provider ?? extractedData.paymentMode ?? extractedData.method
-    : null;
+  const extracted = extractRecord(payload.extractedData);
+  const paymentDateFromExtracted = firstTimestampField(extracted, [
+    "paymentDate",
+    "payment_date",
+    "transactionDate",
+    "transaction_date",
+    "paidAt",
+    "paid_at",
+    "approvedAt",
+    "approved_at",
+  ]);
+  const paymentDateFromPayload = firstTimestampField(payload, [
+    "paymentDate",
+    "payment_date",
+    "transactionDate",
+    "transaction_date",
+    "timestamp",
+    "eventTime",
+    "event_time",
+  ]);
+  const paymentDateField =
+    paymentDateFromExtracted.field !== null
+      ? paymentDateFromExtracted
+      : paymentDateFromPayload;
+  const paymentDateValue = paymentDateField.value;
+
+  const providerValue =
+    extracted?.provider ?? extracted?.paymentMode ?? extracted?.method ??
+    payload.provider ?? payload.paymentMode ?? payload.method;
   const provider = typeof providerValue === "string" ? providerValue : "";
   const isTelebirr = /telebirr/i.test(provider);
-  const paymentTime = parseTimestamp(paymentDateValue, isTelebirr);
+  const transactionRef =
+    extracted && typeof extracted.transactionRef === "string"
+      ? extracted.transactionRef
+      : typeof payload.transactionRef === "string"
+        ? payload.transactionRef
+        : null;
+
+  // Gateway/receipt timestamps without a zone are EAT by default. A UTC API
+  // that omits the zone can be opted out with TIMESTAMP_ASSUMED_OFFSET=Z.
+  const assumedOffset = process.env.TIMESTAMP_ASSUMED_OFFSET?.trim() || EAST_AFRICA_OFFSET;
+  const windowMs =
+    (Number(process.env.PAYMENT_TIME_WINDOW_MINUTES) || 30) * 60_000;
+  const skewMs =
+    (Number(process.env.PAYMENT_CLOCK_SKEW_SECONDS) || 300) * 1_000;
+  const paymentTime = parseGatewayTimestamp(paymentDateValue, { assumedOffset });
+  const nowMs = Date.now();
+  const freshness =
+    paymentTime === null ? null : classifyPaymentTime(paymentTime, nowMs, windowMs, skewMs);
 
   const db = getPostgresPool();
   const client = await db.connect();
@@ -184,16 +236,15 @@ export async function POST(request: Request) {
       const expectedTotal = Number(booking.total_etb);
       const feeTolerance = Math.max(1, expectedTotal * 0.01);
       const amountMatches = amount >= expectedTotal && amount - expectedTotal <= feeTolerance;
-      const isLate = Number.isFinite(paymentTime)
-        ? paymentTime < Date.now() - 30 * 60_000
-        : booking.lock_expires_at !== null && booking.lock_expires_at.getTime() < Date.now();
-      const paymentStatus = !wasPending
-        ? "LATE_CONFIRMED"
-        : !amountMatches
-          ? "AMOUNT_MISMATCH"
-          : isLate
-            ? "LATE_CONFIRMED"
-            : "CONFIRMED";
+      const lockExpired =
+        booking.lock_expires_at !== null && booking.lock_expires_at.getTime() < nowMs;
+      const resolution = resolvePaymentStatus({
+        wasPending,
+        amountMatches,
+        freshness,
+        lockExpired,
+      });
+      const paymentStatus = resolution.status;
 
       console.info("Payo webhook: approved payment evaluated.", {
         orderId: orderId || null,
@@ -206,23 +257,38 @@ export async function POST(request: Request) {
         received: amount,
         amountMatches,
         paymentStatus,
+        isLate: resolution.isLate,
+        isFutureAnomaly: resolution.isFutureAnomaly,
         hasTransactionRef: Boolean(transactionRef),
+        timestampField: paymentDateField.field,
         provider: provider || null,
         isTelebirr,
-        paymentDate: typeof paymentDateValue === "string" ? paymentDateValue : null,
-        paymentTime: Number.isFinite(paymentTime)
-          ? new Date(paymentTime).toISOString()
-          : null,
+        assumedOffset,
+        windowMs,
+        clockSkewMs: skewMs,
+        rawPaymentDate:
+          typeof paymentDateValue === "string" ? paymentDateValue : (paymentDateValue ?? null),
+        paymentTimeUtc: paymentTime === null ? null : new Date(paymentTime).toISOString(),
+        ageMs: freshness?.ageMs ?? null,
+        isStale: freshness?.isStale ?? null,
+        isFuture: freshness?.isFuture ?? null,
       });
 
-      // Update the payment_transactions row.
+      // Update the payment_transactions row. `paid_at` is the normalized UTC
+      // payment instant, while webhook_verified_at is when we processed it.
       await client.query(
         `UPDATE payment_transactions
          SET status = $1,
              provider_reference = $2,
+             paid_at = $3,
              webhook_verified_at = NOW()
-         WHERE payment_id = $3`,
-        [paymentStatus, transactionRef, existing.payment_id]
+         WHERE payment_id = $4`,
+        [
+          paymentStatus,
+          transactionRef,
+          paymentTime === null ? null : new Date(paymentTime),
+          existing.payment_id,
+        ]
       );
 
       if (paymentStatus !== "CONFIRMED") {
