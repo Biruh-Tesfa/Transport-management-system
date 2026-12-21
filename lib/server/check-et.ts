@@ -54,7 +54,9 @@ export async function verifyCheckEtTransaction(
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15_000);
+  // Telebirr lookups go through Ethio Telecom's receipt service and can take
+  // well over 15s; CBE and the other banks return in a couple of seconds.
+  const timeout = setTimeout(() => controller.abort(), 45_000);
   let response: Response;
   try {
     response = await fetch(url.toString(), {

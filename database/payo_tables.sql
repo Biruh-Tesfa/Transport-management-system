@@ -131,7 +131,7 @@ CREATE TABLE bookings (
   unit_fare_etb       NUMERIC(10,2) NOT NULL CHECK (unit_fare_etb >= 0),
   total_etb           NUMERIC(10,2) NOT NULL CHECK (total_etb >= 0),
   booking_channel     VARCHAR(20)  NOT NULL CHECK (booking_channel IN ('ONLINE','STATION_ADMIN')),
-  payment_method      VARCHAR(20)  NOT NULL CHECK (payment_method IN ('PAYO_CBE','CASH')),
+  payment_method      VARCHAR(20)  NOT NULL CHECK (payment_method IN ('CHECK_ET','PAYO_CBE','CASH')),
   certificate_code    VARCHAR(12)  UNIQUE,
   qr_token_hash       TEXT         UNIQUE,
   lock_expires_at     TIMESTAMPTZ,

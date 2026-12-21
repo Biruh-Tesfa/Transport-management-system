@@ -9,6 +9,10 @@ import {
 } from "@/lib/server/time";
 import { getPostgresPool } from "@/lib/server/db";
 
+// Check.et's Telebirr lookup can take well over 15s. Allow the route enough
+// time to finish the upstream call before the platform terminates it.
+export const maxDuration = 60;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -54,21 +58,12 @@ export async function POST(request: Request) {
   const bank = typeof body.bank === "string" ? body.bank.trim() : "";
   const transactionNumber =
     typeof body.transactionNumber === "string" ? body.transactionNumber.trim() : "";
-  const accountNumber =
-    typeof body.accountNumber === "string" ? body.accountNumber.trim() : undefined;
   const bookingId =
     typeof body.bookingId === "string" ? body.bookingId.trim() : "";
 
   if (!bank || !transactionNumber || !bookingId) {
     return NextResponse.json(
       { error: "bank, transactionNumber, and bookingId are required." },
-      { status: 400 }
-    );
-  }
-
-  if (bank === "cbe" && !accountNumber) {
-    return NextResponse.json(
-      { error: "accountNumber is required for CBE verification." },
       { status: 400 }
     );
   }
@@ -87,7 +82,9 @@ export async function POST(request: Request) {
     verified = await verifyCheckEtTransaction({
       bank: bank as "telebirr" | "cbe",
       transactionNumber,
-      accountNumber,
+      // CBE must be queried with the 13-digit receiving account; Telebirr does
+      // not need an account number at all.
+      accountNumber: bank === "cbe" ? configuredReceiver : undefined,
     });
   } catch (error) {
     if (error instanceof Error) {
@@ -171,19 +168,7 @@ export async function POST(request: Request) {
       }
     }
 
-    // ── Step 5: Receiver account check ──────────────────────────────────────
-    if (bank === "cbe") {
-      const expectedReceiver = process.env.CHECK_ET_CBE_ACCOUNT?.trim();
-      if (expectedReceiver && accountNumber && accountNumber !== expectedReceiver) {
-        await client.query("ROLLBACK");
-        return NextResponse.json(
-          { error: "Receiver account does not match our CBE account.", code: "RECEIVER_MISMATCH" },
-          { status: 400 }
-        );
-      }
-    }
-
-    // ── Step 6: Amount check ────────────────────────────────────────────────
+    // ── Step 5: Amount check ────────────────────────────────────────────────
     const expectedTotal = Number(booking.total_etb);
     const amountMatches =
       verified.amount >= expectedTotal &&

@@ -492,7 +492,7 @@ export default function Home({
     }
   };
 
-  const verifyPayment = async (bank: "telebirr" | "cbe", transactionNumber: string, accountNumber: string) => {
+  const verifyPayment = async (bank: "telebirr" | "cbe", transactionNumber: string) => {
     setVerifyError("");
     setPaymentStep("verifying");
 
@@ -503,7 +503,6 @@ export default function Home({
         body: JSON.stringify({
           bank,
           transactionNumber,
-          accountNumber,
           bookingId: pendingBooking?.bookingId,
         }),
       });
@@ -1229,7 +1228,7 @@ export default function Home({
                             className="primary-button"
                             onClick={() => {
                               if (!pendingBooking?.bookingId) return;
-                              verifyPayment(selectedBank, transactionRef, pendingBooking.phone);
+                              verifyPayment(selectedBank, transactionRef);
                             }}
                             disabled={!transactionRef.trim()}
                           >
