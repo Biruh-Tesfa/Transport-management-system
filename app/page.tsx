@@ -526,72 +526,97 @@ export default function Home({
     setVerifyError("");
     setPaymentStep("verifying");
 
+    // A single serverless request can only wait about a minute for the bank.
+    // The server already retries transient bank outages inside that window; if
+    // the bank is still unreachable we silently start a fresh request so the
+    // passenger keeps seeing progress instead of an alarming error. We stop
+    // only on a definitive outcome (verified, or "no payment with this
+    // reference") or once the overall grace window is exhausted. Retries are
+    // safe because the endpoint is idempotent for a given booking.
+    const CLIENT_MAX_ATTEMPTS = 6;
+    const CLIENT_VERIFY_BUDGET_MS = 150_000;
+    const CLIENT_RETRY_BACKOFF_MS = 1_000;
+    const clientStartedAt = Date.now();
+
     try {
-      const response = await fetch("/api/payments/verify", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          bank,
-          transactionNumber,
-          bookingId: pendingBooking?.bookingId,
-        }),
-      });
-      let result: unknown;
-      try {
-        result = await response.json();
-      } catch {
-        throw new Error("The verification service returned an invalid response.");
-      }
-      if (!response.ok) {
-        const record = result as { error?: string; code?: string; expected?: number; received?: number } | null;
-        if (record?.code === "DUPLICATE_REFERENCE") {
-          throw new Error("This transaction reference has already been used.");
+      for (let attempt = 1; attempt <= CLIENT_MAX_ATTEMPTS; attempt += 1) {
+        const response = await fetch("/api/payments/verify", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            bank,
+            transactionNumber,
+            bookingId: pendingBooking?.bookingId,
+          }),
+        });
+        let result: unknown;
+        try {
+          result = await response.json();
+        } catch {
+          throw new Error("The verification service returned an invalid response.");
         }
-        if (record?.code === "AMOUNT_MISMATCH") {
-          throw new Error(`Amount mismatch. Expected ${record.expected} ETB, received ${record.received} ETB.`);
+        if (!response.ok) {
+          const record = result as { error?: string; code?: string; expected?: number; received?: number } | null;
+          if (record?.code === "DUPLICATE_REFERENCE") {
+            throw new Error("This transaction reference has already been used.");
+          }
+          if (record?.code === "AMOUNT_MISMATCH") {
+            throw new Error(`Amount mismatch. Expected ${record.expected} ETB, received ${record.received} ETB.`);
+          }
+          if (record?.code === "RECEIVER_MISMATCH") {
+            throw new Error("Receiver account does not match our account.");
+          }
+          if (record?.code === "BOOKING_NOT_FOUND" || record?.code === "BOOKING_INACTIVE") {
+            // The booking is gone or dead; drop it and send the passenger back
+            // to the booking form to start over.
+            clearPendingBooking();
+            setPendingBooking(null);
+            setTransactionRef("");
+            setBookingError(record.error ?? "Please start a new booking.");
+            setPaymentStep("idle");
+            return;
+          }
+          // The bank was slow or briefly unavailable. That says nothing about
+          // the payment itself, so keep trying quietly instead of showing the
+          // passenger a scary error.
+          if (record?.code === "CHECK_ET_TIMEOUT" || record?.code === "CHECK_ET_UNAVAILABLE") {
+            const withinBudget = Date.now() - clientStartedAt < CLIENT_VERIFY_BUDGET_MS;
+            if (attempt < CLIENT_MAX_ATTEMPTS && withinBudget) {
+              await new Promise((resolve) => setTimeout(resolve, CLIENT_RETRY_BACKOFF_MS));
+              continue;
+            }
+          }
+          throw new Error(record?.error ?? "Payment verification failed.");
         }
-        if (record?.code === "RECEIVER_MISMATCH") {
-          throw new Error("Receiver account does not match our account.");
+        if (
+          typeof result !== "object" ||
+          result === null ||
+          typeof (result as Record<string, unknown>).verified !== "boolean"
+        ) {
+          throw new Error("The verification service returned an invalid response.");
         }
-        if (record?.code === "BOOKING_NOT_FOUND" || record?.code === "BOOKING_INACTIVE") {
-          // The booking is gone or dead; drop it and send the passenger back to
-          // the booking form to start over.
-          clearPendingBooking();
-          setPendingBooking(null);
-          setTransactionRef("");
-          setBookingError(record.error ?? "Please start a new booking.");
-          setPaymentStep("idle");
-          return;
+        const verification = result as unknown as {
+          verified: boolean;
+          bookingId?: string;
+          status?: string;
+          reason?: string;
+          amount?: number;
+          payerName?: string | null;
+        };
+        if (!verification.verified) {
+          throw new Error(verifyReasonMessage(verification.reason));
         }
-        throw new Error(record?.error ?? "Payment verification failed.");
+        const confirmedBookingId = verification.bookingId ?? pendingBooking?.bookingId ?? "";
+        clearPendingBooking();
+        setPendingBooking(null);
+        setPaymentResult({
+          bookingId: confirmedBookingId,
+          amount: typeof verification.amount === "number" ? verification.amount : null,
+          payerName: typeof verification.payerName === "string" ? verification.payerName : null,
+        });
+        setPaymentStep("success");
+        return;
       }
-      if (
-        typeof result !== "object" ||
-        result === null ||
-        typeof (result as Record<string, unknown>).verified !== "boolean"
-      ) {
-        throw new Error("The verification service returned an invalid response.");
-      }
-      const verification = result as unknown as {
-        verified: boolean;
-        bookingId?: string;
-        status?: string;
-        reason?: string;
-        amount?: number;
-        payerName?: string | null;
-      };
-      if (!verification.verified) {
-        throw new Error(verifyReasonMessage(verification.reason));
-      }
-      const confirmedBookingId = verification.bookingId ?? pendingBooking?.bookingId ?? "";
-      clearPendingBooking();
-      setPendingBooking(null);
-      setPaymentResult({
-        bookingId: confirmedBookingId,
-        amount: typeof verification.amount === "number" ? verification.amount : null,
-        payerName: typeof verification.payerName === "string" ? verification.payerName : null,
-      });
-      setPaymentStep("success");
     } catch (error) {
       // Keep the passenger on the verification card so the failure reason is
       // visible and they can correct the reference and retry.
@@ -1226,8 +1251,8 @@ export default function Home({
                         <p>{lang === "EN" ? "Verifying your payment…" : "ክፍያዎን በመረጋገጡ…"}</p>
                         <span className="verify-loading-hint">
                           {lang === "EN"
-                            ? "Please keep this page open. Telebirr checks can take up to a minute."
-                            : "እባክዎ ገጹን አትዘግቱ። የቴሌቢር ማረጋገጫ እስከ አንድ ደቂቃ ሊወስድ ይችላል።"}
+                            ? "Please keep this page open. Bank checks can take a couple of minutes — we keep trying for you."
+                            : "እባክዎ ገጹን አትዘግቱ። የባንክ ማረጋገጫ እስከ ሁለት ደቂቃ ሊወስድ ይችላል — እኛ መሞከራችንን እንቀጥላለን።"}
                         </span>
                       </div>
                     ) : paymentStep === "success" ? (
