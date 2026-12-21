@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { verifyCheckEtTransaction, VerifiedPayment } from "@/lib/server/check-et";
+import { verifyCheckEtTransaction, VerifiedPayment, CheckEtError } from "@/lib/server/check-et";
 import {
   normalizeTelebirrTimestamp,
   parseGatewayTimestamp,
@@ -32,6 +32,9 @@ type PaymentRow = {
   status: string;
   provider_reference: string | null;
 };
+
+const CONFIRMED_BOOKING_STATUSES = new Set(["PAID", "PARTIALLY_BOARDED", "BOARDED"]);
+const INACTIVE_BOOKING_STATUSES = new Set(["CANCELLED", "EXPIRED", "REFUNDED", "NO_SHOW"]);
 
 function getReceiverAccount(bank: string): string | null {
   if (bank === "cbe") {
@@ -76,7 +79,62 @@ export async function POST(request: Request) {
     );
   }
 
-  // ── Step 1: Verify with Check.et ──────────────────────────────────────────
+  const db = getPostgresPool();
+
+  // ── Step 1: Pre-check the booking ────────────────────────────────────────
+  // Done before the slow upstream call so retries are idempotent (a payment
+  // that already confirmed returns success instead of "already verified").
+  let booking: BookingRow;
+  try {
+    const result = await db.query<BookingRow>(
+      `SELECT booking_id, trip_id, ticket_quantity, total_etb, status, lock_expires_at
+       FROM bookings
+       WHERE booking_id = $1`,
+      [bookingId]
+    );
+    if (result.rowCount === 0) {
+      return NextResponse.json(
+        {
+          error: "We could not find this booking. It may have expired — please start a new booking.",
+          code: "BOOKING_NOT_FOUND",
+        },
+        { status: 404 }
+      );
+    }
+    booking = result.rows[0];
+  } catch (error) {
+    console.error("Check.et verify: booking lookup failed.", error);
+    return NextResponse.json({ error: "Internal error." }, { status: 500 });
+  }
+
+  if (CONFIRMED_BOOKING_STATUSES.has(booking.status)) {
+    return NextResponse.json({
+      verified: true,
+      bookingId,
+      status: booking.status,
+      paymentStatus: "CONFIRMED",
+      amount: Number(booking.total_etb),
+      currency: "ETB",
+      transactionId: transactionNumber,
+      transactionDate: null,
+      payerName: null,
+      receiverName: null,
+      bank,
+      alreadyConfirmed: true,
+    });
+  }
+
+  if (INACTIVE_BOOKING_STATUSES.has(booking.status)) {
+    return NextResponse.json(
+      {
+        error: "This booking is no longer active. Please start a new booking.",
+        code: "BOOKING_INACTIVE",
+      },
+      { status: 409 }
+    );
+  }
+
+  // ── Step 2: Verify with Check.et ─────────────────────────────────────────
   let verified: VerifiedPayment;
   try {
     verified = await verifyCheckEtTransaction({
@@ -87,19 +145,38 @@ export async function POST(request: Request) {
       accountNumber: bank === "cbe" ? configuredReceiver : undefined,
     });
   } catch (error) {
-    if (error instanceof Error) {
+    if (error instanceof CheckEtError && error.duplicate) {
+      // Check.et already verified this reference in an earlier call (for
+      // example our previous attempt timed out after Check.et had processed
+      // it). Trust the booking amount and continue; the DB duplicate check
+      // below still blocks reusing the reference for a different booking.
+      verified = {
+        transactionId: transactionNumber,
+        amount: Number(booking.total_etb),
+        currency: "ETB",
+        status: "verified",
+        transactionDate: null,
+        payerName: null,
+        receiverName: null,
+        bank,
+        isDuplicate: false,
+      };
+    } else {
+      const timedOut = error instanceof CheckEtError && error.timedOut;
+      const message = error instanceof Error ? error.message : "Check.et verification failed.";
       return NextResponse.json(
-        { error: error.message, code: "CHECK_ET_ERROR" },
-        { status: 400 }
+        {
+          error: timedOut
+            ? "The bank took too long to respond. Your payment is safe — please wait a moment and try again."
+            : message,
+          code: timedOut ? "CHECK_ET_TIMEOUT" : "CHECK_ET_ERROR",
+        },
+        { status: timedOut ? 504 : 400 }
       );
     }
-    return NextResponse.json(
-      { error: "Check.et verification failed.", code: "CHECK_ET_ERROR" },
-      { status: 500 }
-    );
   }
 
-  // ── Step 2: Reject duplicates ─────────────────────────────────────────────
+  // ── Step 3: Reject duplicates flagged by Check.et ────────────────────────
   if (verified.isDuplicate) {
     return NextResponse.json(
       { error: "This transaction reference has already been used.", code: "DUPLICATE_REFERENCE" },
@@ -107,13 +184,12 @@ export async function POST(request: Request) {
     );
   }
 
-  const db = getPostgresPool();
   const client = await db.connect();
 
   try {
     await client.query("BEGIN");
 
-    // ── Step 3: Lock the booking and its latest payment ─────────────────────
+    // ── Step 4: Lock the booking and its latest payment ─────────────────────
     const bookingResult = await client.query<BookingRow>(
       `SELECT booking_id, trip_id, ticket_quantity, total_etb, status, lock_expires_at
        FROM bookings
@@ -124,11 +200,49 @@ export async function POST(request: Request) {
 
     if (bookingResult.rowCount === 0) {
       await client.query("ROLLBACK");
-      return NextResponse.json({ error: "Booking not found." }, { status: 404 });
+      return NextResponse.json(
+        {
+          error: "We could not find this booking. It may have expired — please start a new booking.",
+          code: "BOOKING_NOT_FOUND",
+        },
+        { status: 404 }
+      );
     }
 
-    const booking = bookingResult.rows[0];
-    const wasPending = booking.status === "PENDING_PAYMENT";
+    const locked = bookingResult.rows[0];
+
+    // Idempotency: another request (or the timed-out first attempt) already
+    // confirmed this booking — report success instead of re-processing.
+    if (CONFIRMED_BOOKING_STATUSES.has(locked.status)) {
+      await client.query("COMMIT");
+      return NextResponse.json({
+        verified: true,
+        bookingId,
+        status: locked.status,
+        paymentStatus: "CONFIRMED",
+        amount: Number(locked.total_etb),
+        currency: "ETB",
+        transactionId: transactionNumber,
+        transactionDate: null,
+        payerName: verified.payerName,
+        receiverName: verified.receiverName,
+        bank,
+        alreadyConfirmed: true,
+      });
+    }
+
+    if (INACTIVE_BOOKING_STATUSES.has(locked.status)) {
+      await client.query("ROLLBACK");
+      return NextResponse.json(
+        {
+          error: "This booking is no longer active. Please start a new booking.",
+          code: "BOOKING_INACTIVE",
+        },
+        { status: 409 }
+      );
+    }
+
+    const wasPending = locked.status === "PENDING_PAYMENT";
 
     const existingResult = await client.query<PaymentRow>(
       `SELECT payment_id, booking_id, status, provider_reference
@@ -150,26 +264,26 @@ export async function POST(request: Request) {
 
     const existing = existingResult.rows[0];
 
-    // ── Step 4: Duplicate reference check at DB level ───────────────────────
-    if (existing.provider_reference && existing.provider_reference !== transactionNumber) {
-      const byRef = await client.query<PaymentRow>(
-        `SELECT payment_id, booking_id, status
-         FROM payment_transactions
-         WHERE provider_reference = $1
-         FOR UPDATE`,
-        [transactionNumber]
+    // ── Step 5: Duplicate reference check at DB level ───────────────────────
+    // A reference must never be applied to more than one booking.
+    const byRef = await client.query<{ booking_id: string }>(
+      `SELECT booking_id
+       FROM payment_transactions
+       WHERE provider_reference = $1 AND booking_id <> $2
+       LIMIT 1
+       FOR UPDATE`,
+      [transactionNumber, bookingId]
+    );
+    if ((byRef.rowCount ?? 0) > 0) {
+      await client.query("ROLLBACK");
+      return NextResponse.json(
+        { error: "This transaction reference has already been used.", code: "DUPLICATE_REFERENCE" },
+        { status: 409 }
       );
-      if ((byRef.rowCount ?? 0) > 0) {
-        await client.query("ROLLBACK");
-        return NextResponse.json(
-          { error: "This transaction reference has already been used.", code: "DUPLICATE_REFERENCE" },
-          { status: 409 }
-        );
-      }
     }
 
-    // ── Step 5: Amount check ────────────────────────────────────────────────
-    const expectedTotal = Number(booking.total_etb);
+    // ── Step 6: Amount check ────────────────────────────────────────────────
+    const expectedTotal = Number(locked.total_etb);
     const amountMatches =
       verified.amount >= expectedTotal &&
       verified.amount - expectedTotal <= Math.max(1, expectedTotal * 0.01);
@@ -217,7 +331,7 @@ export async function POST(request: Request) {
     }
 
     const lockExpired =
-      booking.lock_expires_at !== null && booking.lock_expires_at.getTime() < nowMs;
+      locked.lock_expires_at !== null && locked.lock_expires_at.getTime() < nowMs;
 
     const resolution = resolvePaymentStatus({
       wasPending,
@@ -261,7 +375,7 @@ export async function POST(request: Request) {
            SET status = CASE WHEN remaining_seats = 0 THEN 'FULL' ELSE status END,
                updated_at = NOW()
            WHERE trip_id = $1`,
-          [booking.trip_id]
+          [locked.trip_id]
         );
       }
 
@@ -286,7 +400,7 @@ export async function POST(request: Request) {
     const reason =
       resolution.status === "AMOUNT_MISMATCH"
         ? "FARE_DIFFERENCE"
-        : booking.status === "CANCELLED"
+        : locked.status === "CANCELLED"
           ? "TRIP_CANCELLED"
           : "LATE_PAYMENT";
 
@@ -299,7 +413,7 @@ export async function POST(request: Request) {
         `UPDATE trip_schedules
          SET remaining_seats = remaining_seats + $1, updated_at = NOW()
          WHERE trip_id = $2`,
-        [booking.ticket_quantity, booking.trip_id]
+        [locked.ticket_quantity, locked.trip_id]
       );
     }
 
@@ -321,7 +435,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       verified: false,
       bookingId,
-      status: booking.status,
+      status: locked.status,
       paymentStatus: resolution.status,
       reason,
       amount: verified.amount,

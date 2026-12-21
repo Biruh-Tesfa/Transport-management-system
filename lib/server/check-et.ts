@@ -12,9 +12,18 @@ type CheckEtVerifyInput = {
 };
 
 export class CheckEtError extends Error {
-  constructor(message: string, public readonly statusCode?: number) {
+  readonly duplicate: boolean;
+  readonly timedOut: boolean;
+
+  constructor(
+    message: string,
+    public readonly statusCode?: number,
+    options: { duplicate?: boolean; timedOut?: boolean } = {}
+  ) {
     super(message);
     this.name = "CheckEtError";
+    this.duplicate = options.duplicate ?? false;
+    this.timedOut = options.timedOut ?? false;
   }
 }
 
@@ -55,8 +64,9 @@ export async function verifyCheckEtTransaction(
 
   const controller = new AbortController();
   // Telebirr lookups go through Ethio Telecom's receipt service and can take
-  // well over 15s; CBE and the other banks return in a couple of seconds.
-  const timeout = setTimeout(() => controller.abort(), 45_000);
+  // tens of seconds; CBE and the other banks return in a couple of seconds.
+  // Bounded so the route stays under the platform limit (maxDuration = 60).
+  const timeout = setTimeout(() => controller.abort(), 50_000);
   let response: Response;
   try {
     response = await fetch(url.toString(), {
@@ -70,11 +80,14 @@ export async function verifyCheckEtTransaction(
       signal: controller.signal,
     });
   } catch (error) {
-    const message =
-      error instanceof Error && error.name === "AbortError"
+    const aborted = error instanceof Error && error.name === "AbortError";
+    throw new CheckEtError(
+      aborted
         ? "Check.et verify request timed out."
-        : "Could not reach Check.et to verify the transaction.";
-    throw new CheckEtError(message);
+        : "Could not reach Check.et to verify the transaction.",
+      undefined,
+      { timedOut: aborted }
+    );
   } finally {
     clearTimeout(timeout);
   }
@@ -87,8 +100,26 @@ export async function verifyCheckEtTransaction(
   }
 
   if (!response.ok) {
+    const message = isRecord(payload) && typeof payload.message === "string" ? payload.message : "";
+    const alreadyVerified =
+      (isRecord(payload) && payload.duplicate === true) ||
+      response.status === 409 ||
+      /already\s+(been\s+)?verified/i.test(message);
+
+    if (alreadyVerified) {
+      // Check.et has a prior successful verification for this reference — for
+      // example, our earlier attempt timed out after Check.et had already
+      // processed the payment. Surface it as a recoverable duplicate so the
+      // route can confirm the booking instead of failing the passenger.
+      throw new CheckEtError(
+        message || "This payment was already verified.",
+        response.status,
+        { duplicate: true }
+      );
+    }
+
     throw new CheckEtError(
-      `Check.et rejected the verification request.${payload && typeof payload === "object" && "message" in payload && typeof (payload as Record<string, unknown>).message === "string" ? ` ${(payload as Record<string, unknown>).message}` : ""}`,
+      `Check.et rejected the verification request.${message ? ` ${message}` : ""}`,
       response.status
     );
   }

@@ -553,6 +553,16 @@ export default function Home({
         if (record?.code === "RECEIVER_MISMATCH") {
           throw new Error("Receiver account does not match our account.");
         }
+        if (record?.code === "BOOKING_NOT_FOUND" || record?.code === "BOOKING_INACTIVE") {
+          // The booking is gone or dead; drop it and send the passenger back to
+          // the booking form to start over.
+          clearPendingBooking();
+          setPendingBooking(null);
+          setTransactionRef("");
+          setBookingError(record.error ?? "Please start a new booking.");
+          setPaymentStep("idle");
+          return;
+        }
         throw new Error(record?.error ?? "Payment verification failed.");
       }
       if (
