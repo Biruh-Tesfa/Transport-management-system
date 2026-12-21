@@ -104,7 +104,13 @@ export async function POST(request: Request) {
     booking = result.rows[0];
   } catch (error) {
     console.error("Check.et verify: booking lookup failed.", error);
-    return NextResponse.json({ error: "Internal error." }, { status: 500 });
+    return NextResponse.json(
+      {
+        error: "Something went wrong on our side. Your booking is safe — please try again.",
+        code: "INTERNAL_ERROR",
+      },
+      { status: 500 }
+    );
   }
 
   if (CONFIRMED_BOOKING_STATUSES.has(booking.status)) {
@@ -184,7 +190,19 @@ export async function POST(request: Request) {
     );
   }
 
-  const client = await db.connect();
+  let client: import("pg").PoolClient;
+  try {
+    client = await db.connect();
+  } catch (error) {
+    console.error("Check.et verify: could not acquire a DB connection.", error);
+    return NextResponse.json(
+      {
+        error: "Something went wrong on our side. Your booking is safe — please try again.",
+        code: "INTERNAL_ERROR",
+      },
+      { status: 500 }
+    );
+  }
 
   try {
     await client.query("BEGIN");
@@ -442,9 +460,19 @@ export async function POST(request: Request) {
       expected: expectedTotal,
     });
   } catch (error) {
-    await client.query("ROLLBACK");
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      console.error("Check.et verify: rollback failed.", rollbackError);
+    }
     console.error("Check.et verify: DB error.", error);
-    return NextResponse.json({ error: "Internal error." }, { status: 500 });
+    return NextResponse.json(
+      {
+        error: "Something went wrong on our side. Your booking is safe — please try again.",
+        code: "INTERNAL_ERROR",
+      },
+      { status: 500 }
+    );
   } finally {
     client.release();
   }
