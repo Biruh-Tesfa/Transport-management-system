@@ -142,6 +142,19 @@ function isPendingCheckoutStale(
   return now >= expires;
 }
 
+function verifyReasonMessage(reason?: string): string {
+  switch (reason) {
+    case "LATE_PAYMENT":
+      return "This payment was made outside the allowed time window. Please start a new booking.";
+    case "TRIP_CANCELLED":
+      return "This trip was cancelled, so the seats were released.";
+    case "FARE_DIFFERENCE":
+      return "The amount paid does not match the fare. Please contact support.";
+    default:
+      return "Payment could not be confirmed. Check your reference number and try again.";
+  }
+}
+
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
   const paths: Record<string, React.ReactNode> = {
     location: (
@@ -252,8 +265,13 @@ export default function Home({
   const [bookingError, setBookingError] = useState("");
   const [pendingBooking, setPendingBooking] = useState<PendingBookingRecord | null>(null);
   const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
-  const [paymentStep, setPaymentStep] = useState<"idle" | "verifying" | "verified">("idle");
+  const [paymentStep, setPaymentStep] = useState<"idle" | "verifying" | "verified" | "success">("idle");
   const [verifyError, setVerifyError] = useState("");
+  const [paymentResult, setPaymentResult] = useState<{
+    bookingId: string;
+    amount: number | null;
+    payerName: string | null;
+  } | null>(null);
   const [transactionRef, setTransactionRef] = useState("");
   const [selectedBank, setSelectedBank] = useState<"telebirr" | "cbe">("telebirr");
   const [tripLoad, setTripLoad] = useState<TripLoadState | null>(null);
@@ -349,6 +367,10 @@ export default function Home({
     setBookingError("");
     setIsSubmittingBooking(false);
     setPendingBooking(pending);
+    setVerifyError("");
+    setPaymentResult(null);
+    setTransactionRef("");
+    setPaymentStep("verified");
   };
 
   const startFreshBooking = (pending: PendingBookingRecord) => {
@@ -364,6 +386,10 @@ export default function Home({
         : "የከፈተ ክፍያ ማስተላለፊ ቼክ ተሞከረ። ቁጥርዎን እና ስልክዎን ማዛተቡ ይችላሉ እና ነገር ማድረግ ይችላሉ።"
     );
     setIsSubmittingBooking(false);
+    setVerifyError("");
+    setPaymentResult(null);
+    setTransactionRef("");
+    setPaymentStep("idle");
   };
 
   const openBooking = (tripId: string) => {
@@ -379,6 +405,10 @@ export default function Home({
     setPhone("");
     setBookingError("");
     setIsSubmittingBooking(false);
+    setVerifyError("");
+    setPaymentResult(null);
+    setTransactionRef("");
+    setPaymentStep("idle");
   };
 
   const closeBooking = () => setSelectedTripId(null);
@@ -532,18 +562,37 @@ export default function Home({
       ) {
         throw new Error("The verification service returned an invalid response.");
       }
-      const verification = result as unknown as { verified: boolean; bookingId?: string; status?: string };
+      const verification = result as unknown as {
+        verified: boolean;
+        bookingId?: string;
+        status?: string;
+        reason?: string;
+        amount?: number;
+        payerName?: string | null;
+      };
       if (!verification.verified) {
-        throw new Error("Payment could not be confirmed. Please check your reference and try again.");
+        throw new Error(verifyReasonMessage(verification.reason));
       }
+      const confirmedBookingId = verification.bookingId ?? pendingBooking?.bookingId ?? "";
       clearPendingBooking();
       setPendingBooking(null);
-      setPaymentStep("verified");
-      window.location.assign(`/booking/confirmation?bookingId=${encodeURIComponent(verification.bookingId ?? pendingBooking?.bookingId ?? "")}`);
+      setPaymentResult({
+        bookingId: confirmedBookingId,
+        amount: typeof verification.amount === "number" ? verification.amount : null,
+        payerName: typeof verification.payerName === "string" ? verification.payerName : null,
+      });
+      setPaymentStep("success");
     } catch (error) {
-      setPaymentStep("idle");
+      // Keep the passenger on the verification card so the failure reason is
+      // visible and they can correct the reference and retry.
+      setPaymentStep("verified");
       setVerifyError(error instanceof Error ? error.message : "Verification failed. Please try again.");
     }
+  };
+
+  const viewConfirmedTicket = () => {
+    if (!paymentResult?.bookingId) return;
+    router.push(`/booking/confirmation?bookingId=${encodeURIComponent(paymentResult.bookingId)}`);
   };
 
   const changeQty = (n: number) => {
@@ -1163,7 +1212,38 @@ export default function Home({
                       </>
                     ) : paymentStep === "verifying" ? (
                       <div className="verify-loading">
+                        <div className="verify-spinner" aria-hidden="true" />
                         <p>{lang === "EN" ? "Verifying your payment…" : "ክፍያዎን በመረጋገጡ…"}</p>
+                        <span className="verify-loading-hint">
+                          {lang === "EN"
+                            ? "Please keep this page open. Telebirr checks can take up to a minute."
+                            : "እባክዎ ገጹን አትዘግቱ። የቴሌቢር ማረጋገጫ እስከ አንድ ደቂቃ ሊወስድ ይችላል።"}
+                        </span>
+                      </div>
+                    ) : paymentStep === "success" ? (
+                      <div className="verify-result success" role="status">
+                        <div className="verify-result-mark">✓</div>
+                        <h3>{lang === "EN" ? "Payment confirmed" : "ክፍያው ተረጋግጧል"}</h3>
+                        <p>
+                          {lang === "EN"
+                            ? "Your seats are confirmed. Keep your booking ID for boarding."
+                            : "ቦታዎችዎ ተረጋግጠዋል። ለመሳፈር የቦታ ማስያዣ ቁጥርዎን ይያዙ።"}
+                        </p>
+                        {paymentResult?.amount != null && (
+                          <p>
+                            {lang === "EN" ? "Paid" : "የተከፈለ"}:{" "}
+                            <strong>{paymentResult.amount} ETB</strong>
+                            {paymentResult.payerName ? ` · ${paymentResult.payerName}` : ""}
+                          </p>
+                        )}
+                        {paymentResult?.bookingId && (
+                          <div className="verify-result-ref">
+                            {lang === "EN" ? "Booking ID" : "የቦታ ማስያዣ ቁጥር"}: {paymentResult.bookingId}
+                          </div>
+                        )}
+                        <button className="primary-button" onClick={viewConfirmedTicket}>
+                          {lang === "EN" ? "View my ticket" : "ትኬቴን ይመልከቱ"}
+                        </button>
                       </div>
                     ) : (
                       <>
@@ -1223,7 +1303,9 @@ export default function Home({
                               </select>
                             </div>
                           </div>
-                          {verifyError ? <p role="alert" className="login-error">{verifyError}</p> : null}
+                          {verifyError ? (
+                            <p role="alert" className="verify-alert error">{verifyError}</p>
+                          ) : null}
                           <button
                             className="primary-button"
                             onClick={() => {

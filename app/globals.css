@@ -29,6 +29,38 @@
 .login-error{margin:0;color:#a33e3e;font-size:12px}
 .logout-button{height:36px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--muted);padding:0 10px;font-size:12px;font-weight:700;cursor:pointer}
 
+/* Check.et inline payment verification */
+.verify-card{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:18px;background:#fbfcfe}
+.verify-eyebrow{margin:0 0 6px;text-transform:uppercase;letter-spacing:1.2px;font-size:10px;font-weight:800;color:#8b93a5}
+.verify-hint{margin:0 0 14px;color:var(--muted);font-size:12px;line-height:1.5}
+.verify-accounts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.verify-account{border:1px solid var(--line);border-radius:8px;background:#fff;padding:10px 12px}
+.verify-account-label{display:block;color:#8b91a0;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.6px}
+.verify-account-value{display:block;margin-top:4px;font-size:15px;font-weight:800;color:var(--navy);letter-spacing:.5px}
+.verify-field{display:flex;flex-direction:column;gap:12px}
+.verify-field label{display:flex;flex-direction:column;gap:6px}
+.verify-field label span{color:#697188;font-size:12px;font-weight:700}
+.verify-field input{height:44px;border:1px solid var(--line);border-radius:7px;padding:0 12px;outline:none;font-weight:800;letter-spacing:1.5px;text-transform:uppercase}
+.verify-field input:focus{border-color:#6e91c5;box-shadow:0 0 0 3px #edf3fd}
+.verify-bank-select{display:flex;flex-direction:column;gap:6px}
+.verify-bank-select select{height:44px;border:1px solid var(--line);border-radius:7px;padding:0 12px;background:#fff;font-weight:700;outline:none}
+.verify-alert{margin:12px 0 0;border-radius:8px;padding:11px 12px;font-size:12px;line-height:1.5;font-weight:700}
+.verify-alert.error{background:#fdeeee;border:1px solid #f2c9c9;color:#9a4545}
+.verify-card .primary-button{margin-top:14px}
+.secondary-button{width:100%;height:44px;margin-top:8px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--navy);font-weight:800;cursor:pointer}
+.secondary-button:hover{border-color:var(--navy);background:#f8fafc}
+.verify-loading{display:flex;flex-direction:column;align-items:center;gap:10px;padding:36px 0;text-align:center}
+.verify-loading p{margin:0;font-weight:800}
+.verify-loading-hint{color:#969dab;font-size:11px}
+.verify-spinner{width:34px;height:34px;border-radius:50%;border:3px solid #e5e7eb;border-top-color:var(--orange);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.verify-result{text-align:center;padding:26px 4px 6px}
+.verify-result-mark{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;margin:0 auto 14px;font-size:26px;font-weight:900;color:#fff}
+.verify-result.success .verify-result-mark{background:#289167}
+.verify-result h3{margin:0 0 6px;font-size:18px}
+.verify-result p{margin:0 0 6px;color:var(--muted);font-size:13px;line-height:1.5}
+.verify-result-ref{margin:14px 0 18px;padding:12px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:9px;font-family:monospace;font-size:12px;color:#166534;word-break:break-all}
+
 /* Consistent cross-portal navigation */
 @media(max-width:900px){
   .topbar{height:112px}
