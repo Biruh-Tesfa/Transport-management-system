@@ -259,6 +259,11 @@ export async function POST(request: Request) {
       [bookingId, totalEtb]
     );
 
+    // Persist the booking, passengers, seat reservation and payment row.
+    // Without this COMMIT the whole transaction is discarded on release and
+    // the booking never exists for the verification step.
+    await client.query("COMMIT");
+
     return NextResponse.json(
       {
         bookingId,
