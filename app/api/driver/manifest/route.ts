@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { getPostgresPool } from "@/lib/server/db";
 
-export const dynamic = "force-dynamic";
-
 type VehicleRow = {
   vehicle_id: string;
   plate_number: string;

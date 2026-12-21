@@ -2,8 +2,6 @@ import { NextResponse } from "next/server";
 import { getPostgresPool } from "@/lib/server/db";
 import { loadCatalog, seedCatalog } from "@/lib/server/catalog";
 
-export const dynamic = "force-dynamic";
-
 /**
  * GET /api/routes
  *
