@@ -69,7 +69,7 @@ export default function BookingConfirmationClient() {
             <p style={{ color: "#63718a" }}>This usually takes a few seconds. Please do not close this page.</p>
             <div role="status" aria-label="Loading" style={{ margin: "24px auto", width: 36, height: 36, borderRadius: "50%", border: "3px solid #e5e7eb", borderTopColor: "#2563eb", animation: "spin 0.8s linear infinite" }} />
             <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-            {attempts > 3 && <p style={{ fontSize: 12, color: "#969dab" }}>Still waiting for Payo… ({attempts * 3}s)</p>}
+            {attempts > 3 && <p style={{ fontSize: 12, color: "#969dab" }}>Still verifying your payment… ({attempts * 3}s)</p>}
           </>
         )}
         {displayStatus === "approved" && (
@@ -84,8 +84,8 @@ export default function BookingConfirmationClient() {
         {displayStatus === "pending" && (
           <>
             <p className="eyebrow dark" style={{ color: "#d97706" }}>Payment pending</p>
-            <h1>We are still waiting for Payo</h1>
-            <p style={{ color: "#63718a" }}>If Payo approved the transfer, your ticket will be confirmed automatically.</p>
+            <h1>We are verifying your payment</h1>
+            <p style={{ color: "#63718a" }}>Your payment is being verified. Your ticket will be confirmed automatically.</p>
             {bookingId && <div style={{ margin: "16px 0", padding: "14px 18px", background: "#fffbeb", borderRadius: 10, border: "1px solid #fde68a", fontFamily: "monospace", fontSize: 13, color: "#92400e", wordBreak: "break-all" }}>{bookingId}</div>}
             <Link href="/" className="primary-button" style={{ display: "block", textAlign: "center", marginTop: 8 }}>Back to departures</Link>
           </>
@@ -94,7 +94,7 @@ export default function BookingConfirmationClient() {
           <>
             <p className="eyebrow dark" style={{ color: "#dc2626" }}>Payment not approved</p>
             <h1>Your booking was not completed</h1>
-            <p style={{ color: "#63718a" }}>Payo rejected or cancelled the payment. The seats have been released.</p>
+            <p style={{ color: "#63718a" }}>The payment could not be verified. The seats have been released.</p>
             <Link href="/" className="primary-button" style={{ display: "block", textAlign: "center", marginTop: 16 }}>Try again</Link>
           </>
         )}

@@ -72,11 +72,10 @@ type PendingBookingRecord = {
   totalEtb: number;
   routeName: string;
   departureLabel: string;
-  checkoutCreatedAt?: string;
+  lockExpiresAt?: string;
 };
 
 const PENDING_BOOKING_STORAGE_KEY = "menaheriya.pending-booking";
-const PAYMENT_CHECKOUT_TTL_MS = 10 * 60 * 1000;
 
 function isPendingBookingRecord(value: unknown): value is PendingBookingRecord {
   if (!value || typeof value !== "object") return false;
@@ -137,10 +136,10 @@ function isPendingCheckoutStale(
   now = Date.now()
 ): boolean {
   if (!pending) return false;
-  if (!pending.checkoutCreatedAt) return true;
-  const created = Date.parse(pending.checkoutCreatedAt);
-  if (!Number.isFinite(created)) return true;
-  return now - created >= PAYMENT_CHECKOUT_TTL_MS;
+  if (!pending.lockExpiresAt) return true;
+  const expires = Date.parse(pending.lockExpiresAt);
+  if (!Number.isFinite(expires)) return true;
+  return now >= expires;
 }
 
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
@@ -253,6 +252,10 @@ export default function Home({
   const [bookingError, setBookingError] = useState("");
   const [pendingBooking, setPendingBooking] = useState<PendingBookingRecord | null>(null);
   const [isSubmittingBooking, setIsSubmittingBooking] = useState(false);
+  const [paymentStep, setPaymentStep] = useState<"idle" | "verifying" | "verified">("idle");
+  const [verifyError, setVerifyError] = useState("");
+  const [transactionRef, setTransactionRef] = useState("");
+  const [selectedBank, setSelectedBank] = useState<"telebirr" | "cbe">("telebirr");
   const [tripLoad, setTripLoad] = useState<TripLoadState | null>(null);
   const scheduleKey = `${originTerminalId}:${travelDay}`;
 
@@ -413,7 +416,9 @@ export default function Home({
       setPendingBooking(null);
     }
     setBookingError("");
+    setVerifyError("");
     setIsSubmittingBooking(true);
+    setPaymentStep("idle");
 
     try {
       const response = await fetch("/api/bookings", {
@@ -449,23 +454,15 @@ export default function Home({
       if (
         typeof result !== "object" ||
         result === null ||
-        !("paymentUrl" in result) ||
-        typeof result.paymentUrl !== "string"
+        typeof (result as Record<string, unknown>).bookingId !== "string"
       ) {
-        throw new Error("Payo did not return a payment link.");
-      }
-      const paymentUrl = new URL(result.paymentUrl);
-      if (
-        paymentUrl.origin !== "https://checkout.payment.et" ||
-        !paymentUrl.pathname.startsWith("/pay/")
-      ) {
-        throw new Error("Payo returned an unexpected payment link.");
+        throw new Error("The booking service did not return a booking ID.");
       }
       const paymentResult = result as unknown as {
         bookingId: string;
         requestKey?: string;
         totalEtb: number;
-        checkoutCreatedAt?: string;
+        lockExpiresAt?: string;
       };
       const savedRequestKey =
         typeof paymentResult.requestKey === "string" && paymentResult.requestKey
@@ -481,20 +478,72 @@ export default function Home({
         totalEtb: Number(paymentResult.totalEtb),
         routeName: getRoute(selectedTrip.routeId)?.name ?? selectedTrip.routeId,
         departureLabel: `${formatTime(selectedTrip.launchHour, selectedTrip.launchMinute)} ${selectedTrip.periodLabel}`,
-        checkoutCreatedAt:
-          typeof paymentResult.checkoutCreatedAt === "string" &&
-          paymentResult.checkoutCreatedAt
-            ? paymentResult.checkoutCreatedAt
-            : new Date().toISOString(),
+        lockExpiresAt: paymentResult.lockExpiresAt ?? undefined,
       };
       writePendingBooking(savedPending);
       setPendingBooking(savedPending);
-      window.location.assign(paymentUrl.toString());
+      setPaymentStep("verified");
+      setIsSubmittingBooking(false);
     } catch (error) {
       setBookingError(
         error instanceof Error ? error.message : "Could not start your booking."
       );
       setIsSubmittingBooking(false);
+    }
+  };
+
+  const verifyPayment = async (bank: "telebirr" | "cbe", transactionNumber: string, accountNumber: string) => {
+    setVerifyError("");
+    setPaymentStep("verifying");
+
+    try {
+      const response = await fetch("/api/payments/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          bank,
+          transactionNumber,
+          accountNumber,
+          bookingId: pendingBooking?.bookingId,
+        }),
+      });
+      let result: unknown;
+      try {
+        result = await response.json();
+      } catch {
+        throw new Error("The verification service returned an invalid response.");
+      }
+      if (!response.ok) {
+        const record = result as { error?: string; code?: string; expected?: number; received?: number } | null;
+        if (record?.code === "DUPLICATE_REFERENCE") {
+          throw new Error("This transaction reference has already been used.");
+        }
+        if (record?.code === "AMOUNT_MISMATCH") {
+          throw new Error(`Amount mismatch. Expected ${record.expected} ETB, received ${record.received} ETB.`);
+        }
+        if (record?.code === "RECEIVER_MISMATCH") {
+          throw new Error("Receiver account does not match our account.");
+        }
+        throw new Error(record?.error ?? "Payment verification failed.");
+      }
+      if (
+        typeof result !== "object" ||
+        result === null ||
+        typeof (result as Record<string, unknown>).verified !== "boolean"
+      ) {
+        throw new Error("The verification service returned an invalid response.");
+      }
+      const verification = result as unknown as { verified: boolean; bookingId?: string; status?: string };
+      if (!verification.verified) {
+        throw new Error("Payment could not be confirmed. Please check your reference and try again.");
+      }
+      clearPendingBooking();
+      setPendingBooking(null);
+      setPaymentStep("verified");
+      window.location.assign(`/booking/confirmation?bookingId=${encodeURIComponent(verification.bookingId ?? pendingBooking?.bookingId ?? "")}`);
+    } catch (error) {
+      setPaymentStep("idle");
+      setVerifyError(error instanceof Error ? error.message : "Verification failed. Please try again.");
     }
   };
 
@@ -830,13 +879,13 @@ export default function Home({
               >
                 <div>
                   <strong style={{ fontSize: 13 }}>
-                    {pendingStale ? "Payment link expired" : "Pending payment"}
+                    {pendingStale ? "Payment lock expired" : "Pending payment"}
                   </strong>
                   <p style={{ margin: "4px 0 0", color: "#92400e", fontSize: 12 }}>
                     {pendingStale
                       ? lang === "EN"
-                        ? "Your old payment link is no longer valid. Update your details and continue to get a new one."
-                        : "የቀደም ክፍያ ቼክ አልተሳካም። ስምዎንና ስልክዎን አዛውርቤ፣ ነገር ማድረግ።"
+                        ? "Your booking lock expired. Update your details and continue to get a new one."
+                        : "የቦታ ሙሉ ጊዜ ይጨፍኛል። ስምዎንና ስልክዎን አዛውርቤ፣ ነገር ማድረግ።"
                       : `${pendingBooking.routeName} · ${pendingBooking.departureLabel} · ${pendingBooking.totalEtb} ETB`}
                   </p>
                 </div>
@@ -913,12 +962,12 @@ export default function Home({
               </span>
               <div>
                 <strong>
-                  {lang === "EN" ? "Pay with Payo" : "በPayo ይክፈሉ"}
+                  {lang === "EN" ? "Pay with Telebirr or CBE" : "በቴሌቢር ወይም CBE ይክፈሉ"}
                 </strong>
                 <p>
                   {lang === "EN"
-                    ? "Your booking is confirmed only after approval."
-                    : "ቦታ ማስያዝዎ ከክፍያ ፈቃድ በኋላ ብቻ ይረጋገጣል።"}
+                    ? "Send money to the account shown, then verify your Transaction Reference ID to confirm your booking."
+                    : "ላይ የተለዩን መለኪያ ወለዶ ላይ ይላቀው፣ ቦታዎን ዝግጅም ለመረጋገጥ መተግበሪያ ID-ውን ያረጋግጡ።"}
                 </p>
               </div>
             </div>
@@ -929,13 +978,13 @@ export default function Home({
               <div>
                 <strong>
                   {lang === "EN"
-                    ? "Upload your bank receipt"
-                    : "የባንክ ደረሰኝዎን ይጫኑ"}
+                    ? "Enter your Transaction Reference ID"
+                    : "መተግበሪያ ID-ዎን ያስገቡ"}
                 </strong>
                 <p>
                   {lang === "EN"
-                    ? "Payo reviews it before approving payment."
-                    : "Payo ክፍያውን ከመፍቀዱ በፊት ይመረምረዋል።"}
+                    ? "Check.et verifies your payment instantly against bank records."
+                    : "Check.et ክፍያዎን በባንክ ሕመሦች በውስጥ ይረጋግጣል።"}
                 </p>
               </div>
             </div>
@@ -1096,20 +1145,105 @@ export default function Home({
                         />
                       </label>
                     </div>
-                    {bookingError ? <p role="alert" className="login-error">{bookingError}</p> : null}
-                    <div className="total-row">
-                      <span>{lang === "EN" ? "Total" : "ጠቅላላ"}</span>
-                      <strong>{selectedTrip.fareEtb * qty} ETB</strong>
-                    </div>
-                    <button
-                      className="primary-button"
-                      onClick={continueToPayment}
-                      disabled={isSubmittingBooking}
-                    >
-                      {isSubmittingBooking
-                        ? (lang === "EN" ? "Opening Payo checkout…" : "የPayo ክፍያ በመክፈት ላይ…")
-                        : (lang === "EN" ? "Continue to Payo payment" : "ወደ Payo ክፍያ ይቀጥሉ")}
-                    </button>
+                    {paymentStep === "idle" ? (
+                      <>
+                        {bookingError ? <p role="alert" className="login-error">{bookingError}</p> : null}
+                        <div className="total-row">
+                          <span>{lang === "EN" ? "Total" : "ጠቅላላ"}</span>
+                          <strong>{selectedTrip.fareEtb * qty} ETB</strong>
+                        </div>
+                        <button
+                          className="primary-button"
+                          onClick={continueToPayment}
+                          disabled={isSubmittingBooking}
+                        >
+                          {isSubmittingBooking
+                            ? (lang === "EN" ? "Creating booking…" : "ቦታ ማስያዝ በመቀየሩ…")
+                            : (lang === "EN" ? "Continue to payment" : "ወደ ክፍያ ይቀጥሉ")}
+                        </button>
+                      </>
+                    ) : paymentStep === "verifying" ? (
+                      <div className="verify-loading">
+                        <p>{lang === "EN" ? "Verifying your payment…" : "ክፍያዎን በመረጋገጡ…"}</p>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="total-row">
+                          <span>{lang === "EN" ? "Total" : "ጠቅላላ"}</span>
+                          <strong>{selectedTrip.fareEtb * qty} ETB</strong>
+                        </div>
+                        <div className="verify-card">
+                          <p className="verify-eyebrow">
+                            {lang === "EN" ? "Verify your payment" : "ክፍያዎን ያረጋግጡ"}
+                          </p>
+                          <p className="verify-hint">
+                            {lang === "EN"
+                              ? "Send money to one of the accounts below, then enter your Transaction Reference ID (e.g. DLL7VB5QOF)."
+                              : "አንድ መለኪያ ወለዶ ላይ ይላቀው፣ ቀላል ትርክዛችን መተግበሪያ ID-ውን ያስገቡ (ምላሳ DLL7VB5QOF)."}
+                          </p>
+                          <div className="verify-accounts">
+                            <div className="verify-account">
+                              <span className="verify-account-label">
+                                {lang === "EN" ? "Telebirr" : "ቴሌቢር"}
+                              </span>
+                              <span className="verify-account-value">
+                                {process.env.NEXT_PUBLIC_TELEBIRR_ACCOUNT ?? "0912345678"}
+                              </span>
+                            </div>
+                            <div className="verify-account">
+                              <span className="verify-account-label">
+                                {lang === "EN" ? "CBE" : "የኢትዮጵያ ባንክ"}
+                              </span>
+                              <span className="verify-account-value">
+                                {process.env.NEXT_PUBLIC_CBE_ACCOUNT ?? "1000876543218"}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="verify-field">
+                            <label>
+                              <span>
+                                {lang === "EN" ? "Transaction Reference ID" : "ትርክዛች መተግበሪያ ID"}
+                              </span>
+                            </label>
+                            <input
+                              required
+                              autoCapitalize="characters"
+                              spellCheck={false}
+                              value={transactionRef}
+                              onChange={(e) => setTransactionRef(e.target.value.toUpperCase())}
+                              placeholder="DLL7VB5QOF"
+                              maxLength={20}
+                            />
+                            <div className="verify-bank-select">
+                              <label>
+                                <span>{lang === "EN" ? "Payment method" : "መረጃ የምክፈቱ"}</span>
+                              </label>
+                              <select value={selectedBank} onChange={(e) => setSelectedBank(e.target.value as "telebirr" | "cbe")}>
+                                <option value="telebirr">{lang === "EN" ? "Telebirr" : "ቴሌቢር"}</option>
+                                <option value="cbe">{lang === "EN" ? "CBE" : "የኢትዮጵያ ባንክ"}</option>
+                              </select>
+                            </div>
+                          </div>
+                          {verifyError ? <p role="alert" className="login-error">{verifyError}</p> : null}
+                          <button
+                            className="primary-button"
+                            onClick={() => {
+                              if (!pendingBooking?.bookingId) return;
+                              verifyPayment(selectedBank, transactionRef, pendingBooking.phone);
+                            }}
+                            disabled={!transactionRef.trim()}
+                          >
+                            {lang === "EN" ? "Verify Payment" : "ክፍያዊ ያረጋግጡ"}
+                          </button>
+                          <button
+                            className="secondary-button"
+                            onClick={() => setPaymentStep("idle")}
+                          >
+                            {lang === "EN" ? "Change details" : "ዝማኔን ዝግጅሙ"}
+                          </button>
+                        </div>
+                      </>
+                    )}
             </>
           </aside>
         </div>

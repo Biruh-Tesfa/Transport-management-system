@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import crypto from "node:crypto";
-import { createPayoOrder, PayoOrderError } from "@/lib/server/payo";
 import { getPostgresPool } from "@/lib/server/db";
 
 function isStringArray(value: unknown): value is string[] {
@@ -18,19 +17,10 @@ type TripRow = {
   seat_capacity: number | null;
 };
 
-function getBaseUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_BASE_URL?.replace(/\/$/, "");
-  if (configured) return configured;
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("NEXT_PUBLIC_BASE_URL is not configured.");
-  }
-  return "http://localhost:3000";
-}
-
 const PAYMENT_CHECKOUT_TTL_MS = 10 * 60 * 1000;
 
 async function expireStalePendingBookings(client: import("pg").PoolClient) {
-  // Release seats for PENDING_PAYMENT bookings whose Payo lock or checkout has expired.
+  // Release seats for PENDING_PAYMENT bookings whose checkout lock has expired.
   const staleBefore = new Date(Date.now() - PAYMENT_CHECKOUT_TTL_MS);
   const stale = await client.query<{ booking_id: string; trip_id: string; ticket_quantity: number }>(
     `WITH latest_payment AS (
@@ -110,18 +100,17 @@ export async function POST(request: Request) {
       typeof requestKey === "string" && requestKey.trim() ? requestKey.trim() : null;
     let idempotencyKey = requestedKey ?? crypto.randomUUID();
 
-    // Idempotency: if this client already started a booking, return its payment link.
+    // Idempotency: if this client already started a booking, return its details.
     if (requestedKey) {
       const existing = await client.query<{
         booking_id: string;
         trip_id: string;
-        payo_order_id: string | null;
         status: string;
         total_etb: string;
         ticket_quantity: number;
         lock_expires_at: Date | null;
       }>(
-        `SELECT b.booking_id, b.trip_id, b.payo_order_id, b.status, b.total_etb, b.ticket_quantity, b.lock_expires_at
+        `SELECT b.booking_id, b.trip_id, b.status, b.total_etb, b.ticket_quantity, b.lock_expires_at
          FROM bookings b
          WHERE b.request_key = $1
          FOR UPDATE`,
@@ -130,46 +119,24 @@ export async function POST(request: Request) {
       if ((existing.rowCount ?? 0) > 0) {
         const row = existing.rows[0];
         if (row.status === "PENDING_PAYMENT") {
-          const payment = row.payo_order_id
-            ? await client.query<{
-                checkout_url: string | null;
-                created_at: Date;
-                status: string;
-              }>(
-                `SELECT checkout_url, created_at, status
-                 FROM payment_transactions
-                 WHERE booking_id = $1
-                 ORDER BY created_at DESC
-                 LIMIT 1`,
-                [row.booking_id]
-              )
-            : { rows: [] as Array<{ checkout_url: string | null; created_at: Date; status: string }> };
-          const paymentRow = payment.rows[0];
-          const checkoutStale =
-            !paymentRow ||
-            paymentRow.status !== "INITIATED" ||
-            new Date(paymentRow.created_at).getTime() < Date.now() - PAYMENT_CHECKOUT_TTL_MS;
           const lockStale =
             row.lock_expires_at === null || row.lock_expires_at.getTime() < Date.now();
 
-          if (row.payo_order_id && paymentRow?.checkout_url && !checkoutStale && !lockStale) {
+          if (!lockStale) {
             await client.query("COMMIT");
             return NextResponse.json({
               bookingId: row.booking_id,
-              orderId: row.payo_order_id,
-              paymentUrl: paymentRow.checkout_url,
               status: row.status,
               lockExpiresAt: row.lock_expires_at?.toISOString() ?? null,
               totalEtb: Number(row.total_etb),
               quantity: row.ticket_quantity,
               requestKey: requestedKey,
-              checkoutCreatedAt: new Date(paymentRow.created_at).toISOString(),
               reused: true,
             });
           }
 
-          // The old checkout expired or is gone. Mark it expired, release its seats,
-          // and create a fresh order so the passenger can continue with the same details.
+          // The old lock expired. Mark it expired, release its seats,
+          // and create a fresh booking so the passenger can continue.
           await client.query(
             `UPDATE bookings
              SET status = 'EXPIRED', updated_at = NOW()
@@ -246,38 +213,15 @@ export async function POST(request: Request) {
     const totalEtb = fareEtb * quantity;
     const bookingId = crypto.randomUUID();
     const lockExpiresAt = new Date(Date.now() + 30 * 60_000);
-    const description = `${quantity}x ${trip.route_name}`;
 
-    // ── 2. Create the Payo order ──────────────────────────────────────────────
-    const callbackUrl = `${getBaseUrl()}/api/payo/webhook`;
-
-    let payoResult: { orderId: string; paymentUrl: string };
-    try {
-      payoResult = await createPayoOrder({
-        amount: totalEtb,
-        description,
-        callbackUrl,
-      });
-    } catch (error) {
-      await client.query("ROLLBACK");
-      if (error instanceof PayoOrderError) {
-        console.error("Payo order creation failed:", error.message, error.statusCode);
-        return NextResponse.json(
-          { error: "Payment service is unavailable. Please try again." },
-          { status: 502 }
-        );
-      }
-      throw error;
-    }
-
-    // ── 3. Write the booking row ──────────────────────────────────────────────
+    // ── 2. Write the booking row ──────────────────────────────────────────────
     await client.query(
       `INSERT INTO bookings (
          booking_id, request_key, trip_id, buyer_name, buyer_phone,
          ticket_quantity, unit_fare_etb, total_etb,
          booking_channel, payment_method,
-         payo_order_id, lock_expires_at, status
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'ONLINE','PAYO_CBE',$9,$10,'PENDING_PAYMENT')`,
+         lock_expires_at, status
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'ONLINE','CHECK_ET',$9,'PENDING_PAYMENT')`,
       [
         bookingId,
         idempotencyKey,
@@ -287,7 +231,6 @@ export async function POST(request: Request) {
         quantity,
         fareEtb,
         totalEtb,
-        payoResult.orderId,
         lockExpiresAt,
       ]
     );
@@ -300,7 +243,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // ── 5. Reserve the seats (soft-lock — will be confirmed on webhook) ───────
+    // ── 5. Reserve the seats (soft-lock — will be confirmed on verify) ───────
     await client.query(
       `UPDATE trip_schedules
        SET remaining_seats = remaining_seats - $1,
@@ -310,27 +253,20 @@ export async function POST(request: Request) {
     );
 
     // ── 6. Write a INITIATED payment_transactions row ─────────────────────────
-    const paymentCreated = await client.query<{ created_at: Date }>(
-      `INSERT INTO payment_transactions (booking_id, gateway, payo_order_id, checkout_url, amount_etb, status)
-       VALUES ($1, 'PAYO_CBE', $2, $3, $4, 'INITIATED')
-       RETURNING created_at`,
-      [bookingId, payoResult.orderId, payoResult.paymentUrl, totalEtb]
+    await client.query(
+      `INSERT INTO payment_transactions (booking_id, gateway, amount_etb, status)
+       VALUES ($1, 'CHECK_ET', $2, 'INITIATED')`,
+      [bookingId, totalEtb]
     );
-
-    await client.query("COMMIT");
 
     return NextResponse.json(
       {
         bookingId,
-        orderId: payoResult.orderId,
-        paymentUrl: payoResult.paymentUrl,
         status: "PENDING_PAYMENT",
         lockExpiresAt: lockExpiresAt.toISOString(),
         totalEtb,
         quantity,
         requestKey: idempotencyKey,
-        checkoutCreatedAt:
-          paymentCreated.rows[0]?.created_at?.toISOString() ?? new Date().toISOString(),
       },
       { status: 201 }
     );
