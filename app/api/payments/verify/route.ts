@@ -145,16 +145,25 @@ export async function POST(request: Request) {
   // check", "not answering"). Rather than showing the passenger a scary
   // error, retry within the request budget until the bank gives a definitive
   // answer: the payment is verified, or there is no such payment.
-  const VERIFY_BUDGET_MS = 50_000;
-  const MAX_VERIFY_ATTEMPTS = 5;
+  const VERIFY_BUDGET_MS = 52_000;
+  const RESERVE_MS = 2_000;
+  const ATTEMPT_TIMEOUT_MS = 12_000;
+  const MIN_USEFUL_MS = 4_000;
+  const MAX_VERIFY_ATTEMPTS = 8;
   const verifyStartedAt = Date.now();
 
   let verified: VerifiedPayment | null = null;
   let lastError: unknown = null;
 
   for (let attempt = 1; attempt <= MAX_VERIFY_ATTEMPTS; attempt += 1) {
-    const remaining = VERIFY_BUDGET_MS - (Date.now() - verifyStartedAt);
-    if (remaining <= 2_500) break;
+    const remaining = VERIFY_BUDGET_MS - RESERVE_MS - (Date.now() - verifyStartedAt);
+    if (remaining < MIN_USEFUL_MS) break;
+
+    // Early attempts fail fast so a stuck request can be retried; once there is
+    // not enough budget left for another full attempt, this attempt may use all
+    // the remaining time so a slow-but-successful lookup still completes.
+    const lastChance = remaining <= ATTEMPT_TIMEOUT_MS * 2;
+    const timeoutMs = lastChance ? remaining : ATTEMPT_TIMEOUT_MS;
 
     try {
       verified = await verifyCheckEtTransaction(
@@ -165,7 +174,7 @@ export async function POST(request: Request) {
           // does not need an account number at all.
           accountNumber: bank === "cbe" ? configuredReceiver : undefined,
         },
-        { timeoutMs: Math.min(remaining, 45_000) }
+        { timeoutMs }
       );
       break;
     } catch (error) {
@@ -190,14 +199,14 @@ export async function POST(request: Request) {
 
       lastError = error;
 
-      // Only transient failures (bank temporarily unreachable) are retried;
-      // a definitive "no payment with this reference" is returned right away.
+      // Only transient failures (bank temporarily unreachable, or a single
+      // attempt timing out) are retried; a definitive "no payment with this
+      // reference" is returned right away.
       const transient = error instanceof CheckEtError && error.transient;
       if (!transient || attempt >= MAX_VERIFY_ATTEMPTS) break;
 
-      const backoff = Math.min(1_500 * attempt, 4_000);
-      const left = VERIFY_BUDGET_MS - (Date.now() - verifyStartedAt);
-      if (left - backoff <= 2_500) break;
+      const backoff = Math.min(1_000 * attempt, 3_000);
+      if (remaining - backoff < MIN_USEFUL_MS) break;
       await new Promise((resolve) => setTimeout(resolve, backoff));
     }
   }
