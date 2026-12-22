@@ -38,8 +38,9 @@ export async function POST(request: Request) {
       booking_id: string;
       status: string;
       origin_terminal_id: string;
+      route_id: string;
     }>(
-      `SELECT b.booking_id, b.status, r.origin_terminal_id
+      `SELECT b.booking_id, b.status, r.origin_terminal_id, r.route_id
        FROM bookings b
        JOIN trip_schedules t ON t.trip_id = b.trip_id
        JOIN vehicles v ON v.vehicle_id = t.vehicle_id
@@ -83,6 +84,7 @@ export async function POST(request: Request) {
       action: "DRIVER_BOARD_BOOKING",
       entity: "bookings",
       entityId: bookingId,
+      routeId: booking.route_id,
       after: { plate, status: "BOARDED" },
       reason: "Driver verified and boarded the booking at the station",
     });

@@ -33,14 +33,14 @@ export async function POST(
   try {
     await client.query("BEGIN");
 
-    const result = await client.query<{ status: string; delay_minutes: number | null }>(
+    const result = await client.query<{ status: string; delay_minutes: number | null; route_id: string }>(
       `UPDATE trip_schedules
        SET status        = 'DELAYED',
            delay_minutes = $1,
            updated_at    = NOW()
        WHERE trip_id = $2
          AND status NOT IN ('CANCELLED','DEPARTED')
-       RETURNING status, delay_minutes`,
+       RETURNING status, delay_minutes, route_id`,
       [delayMinutes, tripId]
     );
 
@@ -56,6 +56,7 @@ export async function POST(
       action: "SET_DELAY",
       entity: "trip_schedules",
       entityId: tripId,
+      routeId: result.rows[0].route_id,
       after: { delayMinutes },
     });
 

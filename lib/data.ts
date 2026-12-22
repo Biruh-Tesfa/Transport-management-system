@@ -245,6 +245,14 @@ export const TERMINAL_NAMES: Record<string, string> = {
   DEBRE_MARKOS: "Markos",
 };
 
+/**
+ * Normalizes a terminal display name by dropping alias parentheticals such as
+ * the legacy "Gondar (Gonder)" so every screen shows a single consistent name.
+ */
+export function normalizeTerminalName(name: string): string {
+  return name.replace(/\s*\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+}
+
 // ─── Bahirdar vehicle fleet ─────────────────────────────────────────────────
 
 export const BAHIRDAR_VEHICLES: Vehicle[] = [

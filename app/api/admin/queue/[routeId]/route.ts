@@ -107,7 +107,7 @@ export async function PATCH(
         [b.vehicleId, resolvedRouteId]
       );
       await writeAudit({ client, terminalId: resolvedTerminalId, actorLabel: b.actorLabel as string,
-        action: "SET_MAINTENANCE", entity: "vehicle_queue", entityId: b.vehicleId as string });
+        action: "SET_MAINTENANCE", entity: "vehicle_queue", entityId: b.vehicleId as string, routeId: resolvedRouteId });
     }
 
     else if (b.action === "CLEAR_MAINTENANCE") {
@@ -124,7 +124,7 @@ export async function PATCH(
         [nextPos, b.vehicleId, resolvedRouteId]
       );
       await writeAudit({ client, terminalId: resolvedTerminalId, actorLabel: b.actorLabel as string,
-        action: "CLEAR_MAINTENANCE", entity: "vehicle_queue", entityId: b.vehicleId as string });
+        action: "CLEAR_MAINTENANCE", entity: "vehicle_queue", entityId: b.vehicleId as string, routeId: resolvedRouteId });
     }
 
     else {
@@ -171,7 +171,7 @@ export async function PATCH(
       );
 
       await writeAudit({ client, terminalId: resolvedTerminalId, actorLabel: b.actorLabel as string,
-        action: b.action as string, entity: "vehicle_queue", entityId: b.vehicleId as string,
+        action: b.action as string, entity: "vehicle_queue", entityId: b.vehicleId as string, routeId: resolvedRouteId,
         after: { from: currentPos, to: targetPos } });
     }
 

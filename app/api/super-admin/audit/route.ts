@@ -5,8 +5,8 @@ import { getPostgresPool, resolveTerminalId } from "@/lib/server/db";
  * GET /api/super-admin/audit?terminalId=&days=2
  *
  * Returns the audit trail for one terminal, bucketed into today and yesterday
- * (Africa/Addis_Ababa calendar days) so the super-admin dashboard reflects the
- * changes made today as well as the ones made yesterday.
+ * (Africa/Addis_Ababa calendar days) and tagged with the route it belongs to,
+ * so the dashboard can partition activity per route.
  */
 
 type AuditRow = {
@@ -18,6 +18,7 @@ type AuditRow = {
   reason: string | null;
   created_at: string;
   day_bucket: "today" | "yesterday";
+  route_ref: string | null;
 };
 
 export async function GET(request: Request) {
@@ -52,9 +53,11 @@ export async function GET(request: Request) {
          CASE
            WHEN (a.created_at AT TIME ZONE 'Africa/Addis_Ababa')::date = c.today THEN 'today'
            ELSE 'yesterday'
-         END AS day_bucket
+         END AS day_bucket,
+         COALESCE(r.public_code, a.route_id::text) AS route_ref
        FROM audit_logs a
        CROSS JOIN local_clock c
+       LEFT JOIN routes r ON r.route_id = a.route_id
        WHERE a.terminal_id = $1
          AND (a.created_at AT TIME ZONE 'Africa/Addis_Ababa')::date >= c.today - ($2 - 1)
        ORDER BY a.created_at DESC

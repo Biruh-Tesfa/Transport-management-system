@@ -42,9 +42,9 @@ export async function POST(request: Request) {
 
     // Lock trip and check availability.
     const tripResult = await client.query<{
-      trip_id: string; fare_etb: string; remaining_seats: number; status: string; vehicle_id: string | null;
+      trip_id: string; route_id: string; fare_etb: string; remaining_seats: number; status: string; vehicle_id: string | null;
     }>(
-      `SELECT trip_id, fare_etb, remaining_seats, status, vehicle_id
+      `SELECT trip_id, route_id, fare_etb, remaining_seats, status, vehicle_id
        FROM trip_schedules WHERE trip_id = $1 FOR UPDATE`,
       [b.tripId]
     );
@@ -115,6 +115,7 @@ export async function POST(request: Request) {
       action: "WALKIN_TICKET",
       entity: "bookings",
       entityId: bookingId,
+      routeId: trip.route_id,
       after: { quantity, totalEtb, buyerName: b.buyerName, certificateCode },
     });
 

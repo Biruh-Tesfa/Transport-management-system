@@ -43,7 +43,7 @@ export async function POST(
     }
     await writeAudit({
       client, terminalId: resolvedTerminalId, actorLabel: String(b.actorLabel),
-      action: "ADD_TO_QUEUE", entity: "vehicle_queue", entityId: vehicleId,
+      action: "ADD_TO_QUEUE", entity: "vehicle_queue", entityId: vehicleId, routeId: resolvedRouteId,
       after: { queuePosition: nextPos },
     });
     await client.query("COMMIT");

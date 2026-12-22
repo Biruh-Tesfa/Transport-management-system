@@ -1,6 +1,6 @@
 import "server-only";
 import type { Pool } from "pg";
-import { ALL_ROUTES, TERMINAL_NAMES, type Route } from "@/lib/data";
+import { ALL_ROUTES, TERMINAL_NAMES, normalizeTerminalName, type Route } from "@/lib/data";
 
 export type CatalogTerminal = {
   code: string;
@@ -100,26 +100,33 @@ export async function loadCatalog(db: Pool): Promise<RouteCatalog> {
       return seedCatalog();
     }
 
-    const terminals: CatalogTerminal[] = terminalResult.rows.map((row) => ({
-      code: row.code,
-      name: row.name,
-      nameAm: amharicName(row.code, row.name),
-      city: row.city,
-      region: row.region,
-    }));
+    const terminals: CatalogTerminal[] = terminalResult.rows.map((row) => {
+      const name = normalizeTerminalName(row.name);
+      return {
+        code: row.code,
+        name,
+        nameAm: amharicName(row.code, name),
+        city: row.city,
+        region: row.region,
+      };
+    });
 
-    const routes: Route[] = routeResult.rows.map((row) => ({
-      routeId: row.route_ref,
-      corridorId: row.corridor_code ?? "",
-      originTerminalId: row.origin_code,
-      destinationTerminalId: row.destination_code,
-      name: `${row.origin_name} → ${row.destination_name}`,
-      destination: row.destination_name,
-      destinationAm: amharicName(row.destination_code, row.destination_name),
-      distanceKm: Number(row.distance_km),
-      defaultFareBus: Number(row.bus_fare),
-      defaultFareMinibus: Number(row.minibus_fare),
-    }));
+    const routes: Route[] = routeResult.rows.map((row) => {
+      const originName = normalizeTerminalName(row.origin_name);
+      const destinationName = normalizeTerminalName(row.destination_name);
+      return {
+        routeId: row.route_ref,
+        corridorId: row.corridor_code ?? "",
+        originTerminalId: row.origin_code,
+        destinationTerminalId: row.destination_code,
+        name: `${originName} → ${destinationName}`,
+        destination: destinationName,
+        destinationAm: amharicName(row.destination_code, destinationName),
+        distanceKm: Number(row.distance_km),
+        defaultFareBus: Number(row.bus_fare),
+        defaultFareMinibus: Number(row.minibus_fare),
+      };
+    });
 
     return { terminals, routes, source: "database" };
   } catch (error) {

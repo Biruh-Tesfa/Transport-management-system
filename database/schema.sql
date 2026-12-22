@@ -280,6 +280,7 @@ CREATE TABLE trip_transfer_logs (
 CREATE TABLE audit_logs (
   audit_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   terminal_id UUID REFERENCES terminals(terminal_id),
+  route_id UUID REFERENCES routes(route_id),
   actor_user_id UUID REFERENCES users(user_id),
   actor_label VARCHAR(120) NOT NULL,
   action VARCHAR(100) NOT NULL,

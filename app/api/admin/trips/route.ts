@@ -150,6 +150,7 @@ export async function POST(request: Request) {
       action: "ADD_TRIP",
       entity: "trip_schedules",
       entityId: tripId,
+      routeId: resolvedRouteId,
       after: { routeId: b.routeId, departureAt: b.departureAt, fareEtb },
     });
 

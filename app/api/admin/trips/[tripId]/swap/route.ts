@@ -127,6 +127,7 @@ export async function POST(
       action: "SWAP_VEHICLE",
       entity: "trip_schedules",
       entityId: tripId,
+      routeId: trip.route_id,
       before: { vehicleId: trip.vehicle_id },
       after:  { vehicleId: b.newVehicleId, reason: b.reason },
       reason: b.reason as string,

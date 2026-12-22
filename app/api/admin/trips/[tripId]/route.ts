@@ -63,6 +63,7 @@ export async function DELETE(
       action: "REMOVE_TRIP",
       entity: "trip_schedules",
       entityId: tripId,
+      routeId: row.route_id,
       before: { routeId: row.route_id, status: row.status },
     });
     await client.query("COMMIT");

@@ -102,6 +102,7 @@ export async function POST(
       action: "CANCEL_TRIP",
       entity: "trip_schedules",
       entityId: tripId,
+      routeId: trip.route_id,
       reason: b.reason as string,
     });
 

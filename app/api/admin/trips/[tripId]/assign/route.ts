@@ -100,6 +100,7 @@ export async function POST(
       action: "ASSIGN_VEHICLE",
       entity: "trip_schedules",
       entityId: tripId,
+      routeId: trip.route_id,
       after: { vehicleId: b.vehicleId, fareEtb, seatCapacity },
     });
 

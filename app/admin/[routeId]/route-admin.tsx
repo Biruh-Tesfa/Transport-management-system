@@ -504,6 +504,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
       </header>
 
       <div className="portal-layout">
+        <div style={{ width: "80%", margin: "0 auto" }}>
         <div className="portal-heading">
           <div>
             <p className="eyebrow">{route.name} · {route.destinationAm} · {route.distanceKm} km</p>
@@ -566,7 +567,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
 
         <div className="portal-grid" style={{ gridTemplateColumns: "1fr" }}>
           {/* vehicles / departures — primary box */}
-          <section className="panel" style={{ width: "80%" }}>
+          <section className="panel" style={{ width: "100%" }}>
             <div className="panel-head-row">
               <h2>{route.name} · {activeTab === "today" ? "Today" : "Tomorrow"}</h2>
               <span className="status-pill">{activeTrips(displayTrips).length} trip{activeTrips(displayTrips).length !== 1 ? "s" : ""}</span>
@@ -643,7 +644,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
 
           {/* Route audit log + vehicle queue — side by side below the departures box */}
           <div style={{ display:"flex", gap:16, marginTop:16, flexWrap:"wrap", alignItems:"flex-start" }}>
-            <section className="panel" style={{ flex:"0 0 40%" }}>
+            <section className="panel" style={{ flex:"1 1 0" }}>
               <div className="panel-head-row">
                 <h2>Route audit log</h2>
                 {apiAudit.length > 10 && (
@@ -670,7 +671,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
               </div>
             </section>
 
-            <section className="panel" style={{ flex:"0 0 40%" }}>
+            <section className="panel" style={{ flex:"1 1 0" }}>
               <div className="panel-head-row">
                 <h2>{catalogTerminalName(route.originTerminalId)} vehicle queue</h2>
                 <button
@@ -734,6 +735,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
               ))}
             </section>
           </div>
+        </div>
         </div>
       </div>
 

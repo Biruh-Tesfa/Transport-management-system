@@ -113,6 +113,7 @@ export async function POST(request: Request) {
       action: "ADD_VEHICLE",
       entity: "vehicles",
       entityId: vehicleId,
+      routeId: resolvedRouteId,
       after: { plateNumber: b.plateNumber, type: b.type, seatCapacity, mahberatName: b.mahberatName },
     });
 

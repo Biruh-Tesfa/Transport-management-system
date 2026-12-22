@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { ALL_ROUTES, TERMINAL_NAMES, type Route } from "@/lib/data";
+import { ALL_ROUTES, TERMINAL_NAMES, normalizeTerminalName, type Route } from "@/lib/data";
 
 export type CatalogTerminal = {
   code: string;
@@ -59,7 +59,7 @@ function parseTerminal(value: unknown): CatalogTerminal | null {
   if (typeof terminal.code !== "string" || !terminal.code) return null;
   if (typeof terminal.name !== "string" || !terminal.name) return null;
   const nameAm = typeof terminal.nameAm === "string" && terminal.nameAm ? terminal.nameAm : terminal.name;
-  return { code: terminal.code, name: terminal.name, nameAm };
+  return { code: terminal.code, name: normalizeTerminalName(terminal.name), nameAm };
 }
 
 function parseRoute(value: unknown): Route | null {
@@ -74,8 +74,8 @@ function parseRoute(value: unknown): Route | null {
     corridorId: typeof route.corridorId === "string" ? route.corridorId : "",
     originTerminalId: route.originTerminalId,
     destinationTerminalId: route.destinationTerminalId,
-    name: typeof route.name === "string" && route.name ? route.name : route.routeId,
-    destination: typeof route.destination === "string" ? route.destination : route.destinationTerminalId,
+    name: typeof route.name === "string" && route.name ? normalizeTerminalName(route.name) : route.routeId,
+    destination: typeof route.destination === "string" ? normalizeTerminalName(route.destination) : route.destinationTerminalId,
     destinationAm:
       typeof route.destinationAm === "string" && route.destinationAm
         ? route.destinationAm

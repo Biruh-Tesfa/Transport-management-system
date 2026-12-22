@@ -79,4 +79,8 @@ ON CONFLICT (terminal_id) DO NOTHING;
 UPDATE terminals SET name = 'Gondar' WHERE code = 'GONDAR';
 UPDATE terminal_settings SET service_day_rollover_time = '18:00:00', updated_at = NOW();
 
+-- Route-scoped audit trail: lets each route partition its own admin activity.
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS route_id UUID REFERENCES routes(route_id);
+CREATE INDEX IF NOT EXISTS idx_audit_route_created ON audit_logs(route_id, created_at DESC);
+
 COMMIT;

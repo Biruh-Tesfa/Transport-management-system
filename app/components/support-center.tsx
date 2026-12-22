@@ -1,119 +1,245 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { catalogTerminalName, useRouteCatalog } from "@/lib/route-catalog";
-import { useStore, type SupportThread } from "@/lib/store";
+
+export type SupportMessageView = {
+  messageId: string;
+  senderRole: string;
+  senderName: string;
+  body: string;
+  createdAt: string;
+};
+
+export type SupportThreadView = {
+  threadId: string;
+  subject: string;
+  status: "OPEN" | "CLOSED";
+  requesterName: string;
+  requesterPhone?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  messages: SupportMessageView[];
+};
 
 type SupportCenterProps = {
   mode: "PASSENGER" | "SUPER_ADMIN";
   terminalId: string;
+  actorLabel?: string;
+  onThreadsChange?: (threads: SupportThreadView[]) => void;
 };
 
 function messageTime(value: string) {
-  return new Date(value).toLocaleString();
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
-function threadLabel(thread: SupportThread) {
-  return `Passenger · ${thread.requesterName}`;
+function roleLabel(role: string) {
+  if (role === "SUPER_ADMIN") return "Super admin";
+  if (role === "ADMIN") return "Admin";
+  return "Passenger";
 }
 
-function MessageList({ thread }: { thread: SupportThread }) {
+function MessageList({ messages }: { messages: SupportMessageView[] }) {
   return (
     <div style={{ display: "grid", gap: 10, maxHeight: 320, overflowY: "auto" }}>
-      {thread.messages.map((message) => (
-        <article
-          key={message.messageId}
-          style={{
-            padding: 12,
-            borderRadius: 9,
-            background: "#f7f8fa",
-          }}
-        >
+      {messages.map((message) => (
+        <article key={message.messageId} style={{ padding: 12, borderRadius: 9, background: "#f7f8fa" }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
             <strong style={{ fontSize: 12 }}>
-              {message.senderName} · {message.senderRole.replace("_", " ")}
+              {message.senderName} · {roleLabel(message.senderRole)}
             </strong>
-            <time style={{ fontSize: 10, color: "#778096" }}>
-              {messageTime(message.createdAt)}
-            </time>
+            <time style={{ fontSize: 10, color: "#778096" }}>{messageTime(message.createdAt)}</time>
           </div>
-          <p style={{ margin: "8px 0 0", whiteSpace: "pre-wrap", fontSize: 13 }}>
-            {message.body}
-          </p>
+          <p style={{ margin: "8px 0 0", whiteSpace: "pre-wrap", fontSize: 13 }}>{message.body}</p>
         </article>
       ))}
     </div>
   );
 }
 
-export default function SupportCenter({
-  mode,
-  terminalId,
-}: SupportCenterProps) {
-  const { supportThreads, createSupportThread } = useStore();
+export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsChange }: SupportCenterProps) {
   useRouteCatalog();
+
+  const [threads, setThreads] = useState<SupportThreadView[]>([]);
+  const [selectedThreadId, setSelectedThreadId] = useState("");
   const [isOpen, setIsOpen] = useState(false);
+
   const [requesterName, setRequesterName] = useState("");
   const [requesterContact, setRequesterContact] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [lookupCode, setLookupCode] = useState("");
   const [activeLookupCode, setActiveLookupCode] = useState("");
-  const [selectedThreadId, setSelectedThreadId] = useState("");
+  const [passengerThread, setPassengerThread] = useState<SupportThreadView | null>(null);
+  const [reply, setReply] = useState("");
+
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const terminalThreads = useMemo(
-    () =>
-      supportThreads.filter(
-        (thread) =>
-          thread.terminalId === terminalId &&
-          thread.requesterRole === "PASSENGER"
-      ),
-    [supportThreads, terminalId]
-  );
-  const activeThread =
-    mode === "PASSENGER"
-      ? terminalThreads.find(
-          (thread) =>
-            thread.lookupCode?.toUpperCase() === activeLookupCode.toUpperCase()
-        ) ?? null
-      : terminalThreads.find((thread) => thread.threadId === selectedThreadId) ??
-        terminalThreads[0] ??
-        null;
+  const terminalLabel = catalogTerminalName(terminalId);
 
-  const startConversation = (event: FormEvent<HTMLFormElement>) => {
+  const loadThreads = useCallback(async () => {
+    if (mode !== "SUPER_ADMIN") return;
+    try {
+      const response = await fetch(`/api/super-admin/support?terminalId=${encodeURIComponent(terminalId)}`, {
+        cache: "no-store",
+      });
+      const data = (await response.json().catch(() => null)) as { threads?: SupportThreadView[]; error?: string } | null;
+      if (!response.ok) throw new Error(data?.error ?? `Request failed (${response.status}).`);
+      const list = data?.threads ?? [];
+      setThreads(list);
+      onThreadsChange?.(list);
+      setError("");
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Could not load complaints.");
+    }
+  }, [mode, onThreadsChange, terminalId]);
+
+  useEffect(() => {
+    void loadThreads();
+  }, [loadThreads]);
+
+  const activeThread =
+    mode === "SUPER_ADMIN"
+      ? threads.find((thread) => thread.threadId === selectedThreadId) ?? threads[0] ?? null
+      : passengerThread;
+
+  const createComplaint = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/support/threads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          terminalId,
+          requesterName,
+          requesterPhone: requesterContact,
+          subject,
+          message,
+        }),
+      });
+      const data = (await response.json().catch(() => null)) as { lookupCode?: string; error?: string } | null;
+      if (!response.ok || !data?.lookupCode) {
+        throw new Error(data?.error ?? `Request failed (${response.status}).`);
+      }
+      setLookupCode(data.lookupCode);
+      setActiveLookupCode(data.lookupCode);
+      setSubject("");
+      setMessage("");
+      await openThreadByCode(data.lookupCode);
+      setNotice("Save your complaint code — you need it to view this conversation later.");
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Could not send your complaint.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openThreadByCode = async (code: string) => {
+    const response = await fetch(`/api/support/threads?code=${encodeURIComponent(code.trim())}`, { cache: "no-store" });
+    const data = (await response.json().catch(() => null)) as { thread?: SupportThreadView; error?: string } | null;
+    if (!response.ok || !data?.thread) {
+      throw new Error(data?.error ?? `Request failed (${response.status}).`);
+    }
+    setPassengerThread(data.thread);
+    setActiveLookupCode(code.trim());
+  };
+
+  const sendPassengerReply = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!activeLookupCode || !reply.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/support/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: activeLookupCode, body: reply }),
+      });
+      const data = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok) throw new Error(data?.error ?? `Request failed (${response.status}).`);
+      setReply("");
+      await openThreadByCode(activeLookupCode);
+    } catch (replyError) {
+      setError(replyError instanceof Error ? replyError.message : "Could not send your message.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendSuperAdminReply = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!activeThread || !reply.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/super-admin/support", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          terminalId,
+          threadId: activeThread.threadId,
+          actorLabel: actorLabel ?? "Super admin",
+          body: reply,
+        }),
+      });
+      const data = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok) throw new Error(data?.error ?? `Request failed (${response.status}).`);
+      setReply("");
+      await loadThreads();
+    } catch (replyError) {
+      setError(replyError instanceof Error ? replyError.message : "Could not send the reply.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setThreadStatus = async (status: "OPEN" | "CLOSED") => {
+    if (!activeThread) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/super-admin/support", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ terminalId, threadId: activeThread.threadId, status }),
+      });
+      const data = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok) throw new Error(data?.error ?? `Request failed (${response.status}).`);
+      await loadThreads();
+    } catch (statusError) {
+      setError(statusError instanceof Error ? statusError.message : "Could not update the complaint.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openPassengerByCode = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
     setNotice("");
-    const result = createSupportThread({
-      terminalId,
-      requesterRole: "PASSENGER",
-      requesterName,
-      requesterContact,
-      subject,
-      firstMessage: message,
-    });
-    if ("error" in result) {
-      setError(result.error);
-      return;
+    try {
+      await openThreadByCode(lookupCode);
+    } catch (lookupError) {
+      setPassengerThread(null);
+      setError(lookupError instanceof Error ? lookupError.message : "Could not open the complaint.");
     }
-
-    setMessage("");
-    setSubject("");
-    setLookupCode(result.thread.lookupCode ?? "");
-    setActiveLookupCode(result.thread.lookupCode ?? "");
-    setNotice("Save your demo conversation code to view your complaint later.");
   };
+
+  const sortedThreads = useMemo(
+    () => [...threads].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)),
+    [threads]
+  );
 
   if (mode === "PASSENGER") {
     return (
       <>
-        <button
-          className="primary-small"
-          type="button"
-          onClick={() => setIsOpen(true)}
-        >
+        <button className="primary-small" type="button" onClick={() => setIsOpen(true)}>
           Help &amp; complaints
         </button>
         {isOpen ? (
@@ -128,7 +254,7 @@ export default function SupportCenter({
               <div className="panel-head" style={{ marginBottom: 16 }}>
                 <div>
                   <p className="eyebrow dark" style={{ marginBottom: 4 }}>
-                    {catalogTerminalName(terminalId)} terminal
+                    {terminalLabel} terminal
                   </p>
                   <h2 style={{ margin: 0 }}>Help &amp; complaints</h2>
                 </div>
@@ -136,61 +262,99 @@ export default function SupportCenter({
                   ×
                 </button>
               </div>
-              <p style={{ fontSize: 12, color: "#697188" }}>
-                Demo only: messages are saved in this browser, and the conversation code is not secure authentication.
-              </p>
+
               {notice ? <p role="status" className="status-pill green">{notice}</p> : null}
               {error ? <p role="alert" className="login-error">{error}</p> : null}
 
-              <form className="form-fields" onSubmit={startConversation}>
+              <form className="form-fields" onSubmit={createComplaint}>
                 <label>
                   <span>Your name</span>
-                  <input required maxLength={120} value={requesterName} onChange={(event) => setRequesterName(event.target.value)} />
+                  <input
+                    required
+                    maxLength={120}
+                    value={requesterName}
+                    onChange={(event) => setRequesterName(event.target.value)}
+                  />
                 </label>
                 <label>
                   <span>Phone number</span>
-                  <input required maxLength={30} inputMode="tel" value={requesterContact} onChange={(event) => setRequesterContact(event.target.value)} />
+                  <input
+                    required
+                    maxLength={30}
+                    inputMode="tel"
+                    value={requesterContact}
+                    onChange={(event) => setRequesterContact(event.target.value)}
+                  />
                 </label>
                 <label>
                   <span>Subject</span>
-                  <input required maxLength={120} value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="Complaint or question" />
+                  <input
+                    required
+                    maxLength={120}
+                    value={subject}
+                    onChange={(event) => setSubject(event.target.value)}
+                    placeholder="Complaint or question"
+                  />
                 </label>
                 <label>
                   <span>Message</span>
-                  <textarea required maxLength={2000} rows={3} value={message} onChange={(event) => setMessage(event.target.value)} />
+                  <textarea
+                    required
+                    maxLength={2000}
+                    rows={3}
+                    value={message}
+                    onChange={(event) => setMessage(event.target.value)}
+                  />
                 </label>
-                <button className="primary-button" type="submit">Send to terminal super-admin</button>
+                <button className="primary-button" type="submit" disabled={busy}>
+                  {busy ? "Sending…" : "Send to terminal super-admin"}
+                </button>
               </form>
 
               {lookupCode ? (
                 <div style={{ marginTop: 16, padding: 12, background: "#eef4ff", borderRadius: 8 }}>
-                  Your demo conversation code: <strong>{lookupCode}</strong>
+                  Your complaint code: <strong>{lookupCode}</strong>
                 </div>
               ) : null}
 
               <form
                 className="form-fields"
                 style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid #e5e7eb" }}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  setActiveLookupCode(lookupCode.trim());
-                  setError("");
-                }}
+                onSubmit={openPassengerByCode}
               >
                 <label>
-                  <span>Check a conversation</span>
-                  <input required value={lookupCode} onChange={(event) => setLookupCode(event.target.value)} placeholder="DEMO-XXXXXX or BDR-DEMO-27Q8" />
+                  <span>Check a complaint</span>
+                  <input
+                    required
+                    value={lookupCode}
+                    onChange={(event) => setLookupCode(event.target.value)}
+                    placeholder="CMP-XXXXXXXX"
+                  />
                 </label>
-                <button className="checkin-button" type="submit">Open conversation</button>
+                <button className="checkin-button" type="submit" disabled={busy}>
+                  Open complaint
+                </button>
               </form>
 
-              {activeThread ? (
+              {passengerThread ? (
                 <section style={{ marginTop: 18 }}>
-                  <h3 style={{ margin: "0 0 10px", fontSize: 14 }}>{activeThread.subject}</h3>
-                  <MessageList thread={activeThread} />
+                  <h3 style={{ margin: "0 0 10px", fontSize: 14 }}>{passengerThread.subject}</h3>
+                  <MessageList messages={passengerThread.messages} />
+                  <form className="form-fields" style={{ marginTop: 12 }} onSubmit={sendPassengerReply}>
+                    <label>
+                      <span>Add a message</span>
+                      <textarea
+                        rows={2}
+                        maxLength={2000}
+                        value={reply}
+                        onChange={(event) => setReply(event.target.value)}
+                      />
+                    </label>
+                    <button className="primary-small" type="submit" disabled={busy || !reply.trim()}>
+                      Send
+                    </button>
+                  </form>
                 </section>
-              ) : activeLookupCode ? (
-                <p role="status" style={{ fontSize: 12 }}>No conversation matches that code for this terminal.</p>
               ) : null}
             </aside>
           </div>
@@ -205,52 +369,77 @@ export default function SupportCenter({
         <div>
           <h2 style={{ marginBottom: 4 }}>Passenger complaints</h2>
           <span style={{ fontSize: 11, color: "#778096" }}>
-            {catalogTerminalName(terminalId)} · demo messages stored in this browser
+            {terminalLabel} · saved to the database
           </span>
         </div>
       </div>
-      {notice ? <p role="status" style={{ color: "#1f6947", fontSize: 12 }}>{notice}</p> : null}
       {error ? <p role="alert" className="login-error">{error}</p> : null}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 14, marginTop: 14 }}>
         <div style={{ display: "grid", alignContent: "start", gap: 6 }}>
-          {terminalThreads.length ? terminalThreads.map((thread) => (
-            <button
-              key={thread.threadId}
-              type="button"
-              onClick={() => setSelectedThreadId(thread.threadId)}
-              style={{
-                textAlign: "left",
-                padding: 10,
-                border: `1px solid ${activeThread?.threadId === thread.threadId ? "#7186bd" : "#e1e5ed"}`,
-                borderRadius: 8,
-                background: activeThread?.threadId === thread.threadId ? "#f1f5ff" : "#fff",
-                cursor: "pointer",
-              }}
-            >
-              <strong style={{ display: "block", fontSize: 12 }}>{thread.subject}</strong>
-              <span style={{ color: "#778096", fontSize: 10 }}>{threadLabel(thread)}</span>
-            </button>
-          )) : (
-            <p style={{ color: "#778096", fontSize: 12 }}>
-              No passenger complaints for this terminal yet.
-            </p>
+          {sortedThreads.length ? (
+            sortedThreads.map((thread) => (
+              <button
+                key={thread.threadId}
+                type="button"
+                onClick={() => setSelectedThreadId(thread.threadId)}
+                style={{
+                  textAlign: "left",
+                  padding: 10,
+                  border: `1px solid ${activeThread?.threadId === thread.threadId ? "#7186bd" : "#e1e5ed"}`,
+                  borderRadius: 8,
+                  background: activeThread?.threadId === thread.threadId ? "#f1f5ff" : "#fff",
+                  cursor: "pointer",
+                }}
+              >
+                <strong style={{ display: "block", fontSize: 12 }}>{thread.subject}</strong>
+                <span style={{ color: "#778096", fontSize: 10 }}>
+                  Passenger · {thread.requesterName} · {thread.status}
+                </span>
+              </button>
+            ))
+          ) : (
+            <p style={{ color: "#778096", fontSize: 12 }}>No passenger complaints for this terminal yet.</p>
           )}
         </div>
+
         {activeThread ? (
           <div>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginBottom: 10 }}>
               <div>
                 <strong style={{ fontSize: 13 }}>{activeThread.subject}</strong>
                 <div style={{ color: "#778096", fontSize: 10, marginTop: 3 }}>
-                  {threadLabel(activeThread)}
-                  {activeThread.requesterContact ? ` · ${activeThread.requesterContact}` : ""}
-                  {activeThread.lookupCode ? ` · Code ${activeThread.lookupCode}` : ""}
+                  Passenger · {activeThread.requesterName}
+                  {activeThread.requesterPhone ? ` · ${activeThread.requesterPhone}` : ""}
                 </div>
               </div>
               <span className="status-pill">{activeThread.status}</span>
             </div>
-            <MessageList thread={activeThread} />
+            <MessageList messages={activeThread.messages} />
+            <form className="form-fields" style={{ marginTop: 12 }} onSubmit={sendSuperAdminReply}>
+              <label>
+                <span>Reply to passenger</span>
+                <textarea
+                  rows={2}
+                  maxLength={2000}
+                  value={reply}
+                  onChange={(event) => setReply(event.target.value)}
+                />
+              </label>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="primary-small" type="submit" disabled={busy || !reply.trim()}>
+                  Send reply
+                </button>
+                <button
+                  className="checkin-button"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setThreadStatus(activeThread.status === "OPEN" ? "CLOSED" : "OPEN")}
+                >
+                  {activeThread.status === "OPEN" ? "Close" : "Reopen"}
+                </button>
+              </div>
+            </form>
           </div>
         ) : null}
       </div>

@@ -172,6 +172,7 @@ export async function runNoonRollover(db: Pool): Promise<void> {
         action: "ROLLOVER_QUEUE_RELEASE",
         entity: "vehicles",
         entityId: trip.vehicle_id,
+        routeId: trip.route_id,
         before: { routeId: trip.route_id, status: "ASSIGNED" },
         after: { routeId: trip.route_id, status: "WAITING", serviceDate },
         reason: "Rollover returned the expired trip's vehicle to its route queue",
