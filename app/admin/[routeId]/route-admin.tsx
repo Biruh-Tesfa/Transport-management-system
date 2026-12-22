@@ -214,6 +214,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
   const [trips, setTrips] = useState<ApiTrip[]>([]);
   const [routeVehicles, setRouteVehicles] = useState<AdminVehicle[]>([]);
   const [apiAudit, setApiAudit] = useState<Array<{ audit_id: string; actor_label: string; action: string; created_at: string }>>([]);
+  const [showAllAudit, setShowAllAudit] = useState(false);
 
   const reloadAdminData = async () => {
     const data = await loadAdminData(routeId, route?.corridorId ?? "");
@@ -275,6 +276,9 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
   const todayTrips     = routeTrips.filter((t) => t.travelDay === "today");
   const tomorrowTrips  = routeTrips.filter((t) => t.travelDay === "tomorrow");
   const displayTrips   = activeTab === "today" ? todayTrips : tomorrowTrips;
+  // Cancelled departures are still listed (greyed out) but must not inflate the
+  // trip, vehicle, or seat totals the admin reads at a glance.
+  const activeTrips = (list: ApiTrip[]) => list.filter((t) => t.status !== "CANCELLED");
 
   const queuedVehicles = routeVehicles
     .filter((v) => v.queueStatus === "WAITING" && !v.removedFromQueue)
@@ -513,25 +517,25 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
         <div className="metric-grid">
           <div className="metric-card">
             <span>Today&apos;s vehicles</span>
-            <strong>{todayTrips.filter((t) => t.vehicleId && t.status !== "CANCELLED").length}</strong>
-            <em>{todayTrips.reduce((s, t) => s + (t.vehicleId ? t.totalSeats : 0), 0)} total seats</em>
+            <strong>{activeTrips(todayTrips).filter((t) => t.vehicleId).length}</strong>
+            <em>{activeTrips(todayTrips).reduce((s, t) => s + (t.vehicleId ? t.totalSeats : 0), 0)} total seats</em>
           </div>
           <div className="metric-card">
             <span>Tickets sold today</span>
-            <strong>{todayTrips.reduce((s, t) => s + t.paidSeats, 0)}</strong>
-            <em>{todayTrips.filter((t) => t.status === "DELAYED").length} delayed</em>
+            <strong>{activeTrips(todayTrips).reduce((s, t) => s + t.paidSeats, 0)}</strong>
+            <em>{activeTrips(todayTrips).filter((t) => t.status === "DELAYED").length} delayed</em>
           </div>
           <div className="metric-card">
             <span>Tomorrow&apos;s vehicles</span>
-            <strong>{tomorrowTrips.filter((t) => t.vehicleId && t.status !== "CANCELLED").length}</strong>
-            <em style={{ color: tomorrowTrips.filter((t) => !t.vehicleId).length > 0 ? "#a33e3e" : "#289167" }}>
-              {tomorrowTrips.filter((t) => !t.vehicleId).length} unassigned
+            <strong>{activeTrips(tomorrowTrips).filter((t) => t.vehicleId).length}</strong>
+            <em style={{ color: activeTrips(tomorrowTrips).filter((t) => !t.vehicleId).length > 0 ? "#a33e3e" : "#289167" }}>
+              {activeTrips(tomorrowTrips).filter((t) => !t.vehicleId).length} unassigned
             </em>
           </div>
           <div className="metric-card">
             <span>Default fares</span>
-            <strong>{route.defaultFareBus} ETB</strong>
-            <em>Bus · {route.defaultFareMinibus} ETB Minibus</em>
+            <strong>{route.defaultFareBus} <small style={{ fontSize:13,fontWeight:700,color:"#858d9d" }}>ETB · Bus</small></strong>
+            <em style={{ color:"#858d9d" }}>{route.defaultFareMinibus} ETB · Minibus</em>
           </div>
         </div>
 
@@ -560,12 +564,12 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
           </button>
         </div>
 
-        <div className="portal-grid">
-          {/* trips table */}
-          <section className="panel">
+        <div className="portal-grid" style={{ gridTemplateColumns: "1fr" }}>
+          {/* vehicles / departures — primary box */}
+          <section className="panel" style={{ width: "80%" }}>
             <div className="panel-head-row">
               <h2>{route.name} · {activeTab === "today" ? "Today" : "Tomorrow"}</h2>
-              <span className="status-pill">{displayTrips.length} trip{displayTrips.length !== 1 ? "s" : ""}</span>
+              <span className="status-pill">{activeTrips(displayTrips).length} trip{activeTrips(displayTrips).length !== 1 ? "s" : ""}</span>
             </div>
 
             {displayTrips.length === 0 ? (
@@ -637,9 +641,36 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
             )}
           </section>
 
-          {/* sidebar */}
-          <aside>
-            <section className="panel">
+          {/* Route audit log + vehicle queue — side by side below the departures box */}
+          <div style={{ display:"flex", gap:16, marginTop:16, flexWrap:"wrap", alignItems:"flex-start" }}>
+            <section className="panel" style={{ flex:"0 0 40%" }}>
+              <div className="panel-head-row">
+                <h2>Route audit log</h2>
+                {apiAudit.length > 10 && (
+                  <button
+                    className="primary-small"
+                    type="button"
+                    onClick={() => setShowAllAudit((v) => !v)}
+                  >
+                    {showAllAudit ? "Show less" : `View all (${apiAudit.length})`}
+                  </button>
+                )}
+              </div>
+              <div className="audit-list">
+                {(showAllAudit ? apiAudit : apiAudit.slice(0, 10)).map((a) => (
+                  <div className="audit-row" key={a.audit_id}>
+                    <i />
+                    <div>
+                      <strong style={{ fontSize:11 }}>{a.action}</strong>
+                      <span style={{ fontSize:10,color:"#9299a7" }}>{a.actor_label} · {new Date(a.created_at).toLocaleString("en-ET")}</span>
+                    </div>
+                  </div>
+                ))}
+                {apiAudit.length === 0 && <p style={{ fontSize:12,color:"#9299a8" }}>No actions recorded yet.</p>}
+              </div>
+            </section>
+
+            <section className="panel" style={{ flex:"0 0 40%" }}>
               <div className="panel-head-row">
                 <h2>{catalogTerminalName(route.originTerminalId)} vehicle queue</h2>
                 <button
@@ -702,22 +733,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                 </div>
               ))}
             </section>
-
-            <section className="panel" style={{ marginTop:12 }}>
-              <div className="panel-head-row"><h2>Route audit log</h2></div>
-              <div className="audit-list">
-                {apiAudit.slice(0, 10).map((a) => (
-                  <div className="audit-row" key={a.audit_id}>
-                    <i />
-                    <div>
-                      <strong style={{ fontSize:11 }}>{a.action}</strong>
-                      <span style={{ fontSize:10,color:"#9299a7" }}>{a.actor_label} · {new Date(a.created_at).toLocaleString("en-ET")}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </aside>
+          </div>
         </div>
       </div>
 

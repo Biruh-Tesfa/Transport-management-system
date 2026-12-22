@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SupportCenter from "@/app/components/support-center";
@@ -10,6 +10,7 @@ import {
   useRouteCatalog,
 } from "@/lib/route-catalog";
 import { useStore } from "@/lib/store";
+import { formatTime } from "@/lib/data";
 import {
   clearDemoSuperAdminSession,
   getDemoSuperAdminSessionServerSnapshot,
@@ -17,6 +18,21 @@ import {
   parseDemoSuperAdminSession,
   subscribeToDemoSuperAdminSession,
 } from "@/lib/super-admin-session";
+
+type AuditEntry = {
+  audit_id: string;
+  actor_label: string;
+  action: string;
+  entity: string | null;
+  entity_id: string | null;
+  reason: string | null;
+  created_at: string;
+  day_bucket: "today" | "yesterday";
+};
+
+function auditDayLabel(entry: AuditEntry): string {
+  return entry.day_bucket === "today" ? "Today" : "Yesterday";
+}
 
 export default function SuperAdminPage() {
   useRouteCatalog();
@@ -30,16 +46,41 @@ export default function SuperAdminPage() {
     () => parseDemoSuperAdminSession(sessionSnapshot),
     [sessionSnapshot]
   );
-  const { audit, supportThreads } = useStore();
+  const { supportThreads } = useStore();
+
+  const [apiAudit, setApiAudit] = useState<AuditEntry[]>([]);
+  const [auditError, setAuditError] = useState("");
 
   useEffect(() => {
     if (!session) router.replace("/auth_super_admin");
   }, [router, session]);
 
-  const terminalAudit = useMemo(
-    () => audit.filter((entry) => entry.terminalId === session?.terminalId),
-    [audit, session?.terminalId]
-  );
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const response = await fetch(
+          `/api/super-admin/audit?terminalId=${encodeURIComponent(session.terminalId)}&days=2`,
+          { cache: "no-store" }
+        );
+        const data = (await response.json().catch(() => null)) as { audit?: AuditEntry[]; error?: string } | null;
+        if (!active) return;
+        if (!response.ok) {
+          throw new Error(data?.error ?? `Request failed (${response.status}).`);
+        }
+        setApiAudit(data?.audit ?? []);
+        setAuditError("");
+      } catch (error) {
+        if (active) setAuditError(error instanceof Error ? error.message : "Could not load the terminal audit log.");
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [session]);
+
   const terminalThreads = useMemo(
     () =>
       supportThreads.filter(
@@ -56,6 +97,8 @@ export default function SuperAdminPage() {
 
   const terminalName = catalogTerminalName(session.terminalId);
   const terminalRoutes = catalogRoutesForOrigin(session.terminalId);
+  const todayActions = apiAudit.filter((entry) => entry.day_bucket === "today");
+  const yesterdayActions = apiAudit.filter((entry) => entry.day_bucket === "yesterday");
 
   return (
     <main className="portal">
@@ -87,7 +130,7 @@ export default function SuperAdminPage() {
       <div className="portal-layout">
         <div className="portal-heading">
           <div>
-            <p className="eyebrow">Terminal oversight · Demo data</p>
+            <p className="eyebrow">Terminal oversight</p>
             <h1>{terminalName} super-admin dashboard</h1>
             <p style={{ color: "#697188", marginBottom: 0 }}>
               Signed in as {session.username}. This dashboard is scoped to the selected terminal.
@@ -96,7 +139,8 @@ export default function SuperAdminPage() {
         </div>
 
         <div className="metric-grid">
-          <div className="metric-card"><span>Recorded admin actions</span><strong>{terminalAudit.length}</strong><em>Across this terminal’s routes</em></div>
+          <div className="metric-card"><span>Actions today</span><strong>{todayActions.length}</strong><em>Changes made today</em></div>
+          <div className="metric-card"><span>Actions yesterday</span><strong>{yesterdayActions.length}</strong><em>Changes made yesterday</em></div>
           <div className="metric-card"><span>Passenger complaints</span><strong>{terminalThreads.filter((thread) => thread.requesterRole === "PASSENGER").length}</strong><em>Demo conversations</em></div>
           <div className="metric-card"><span>Open complaints</span><strong>{terminalThreads.filter((thread) => thread.status === "OPEN").length}</strong><em>Awaiting review</em></div>
         </div>
@@ -133,24 +177,27 @@ export default function SuperAdminPage() {
         <section className="panel" style={{ marginTop: 16 }}>
           <div className="panel-head-row">
             <h2>{terminalName} admin activity</h2>
-            <span className="status-pill">{terminalAudit.length} actions</span>
+            <span className="status-pill">{todayActions.length} today · {yesterdayActions.length} yesterday</span>
           </div>
-          {terminalAudit.length ? (
+          {auditError ? (
+            <p className="empty-state" role="alert">{auditError}</p>
+          ) : apiAudit.length ? (
             <div className="audit-list">
-              {terminalAudit.map((entry) => (
-                <div className="audit-row" key={`${entry.id}-${entry.actor}`}>
+              {apiAudit.map((entry) => (
+                <div className="audit-row" key={entry.audit_id}>
                   <i />
                   <div>
                     <strong style={{ fontSize: 12 }}>{entry.action}</strong>
                     <span style={{ fontSize: 10, color: "#9299a7" }}>
-                      {entry.actor} · {entry.routeLabel} · {entry.time}
+                      {auditDayLabel(entry)} · {formatTimeFromIso(entry.created_at)} ·{" "}
+                      {entry.entity ?? "—"} · {entry.actor_label}
                     </span>
                   </div>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="empty-state">No recorded actions for this terminal yet.</p>
+            <p className="empty-state">No recorded actions for this terminal today or yesterday.</p>
           )}
         </section>
 
@@ -161,4 +208,17 @@ export default function SuperAdminPage() {
       </div>
     </main>
   );
+}
+
+function formatTimeFromIso(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Addis_Ababa",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+  const [hour, minute] = parts.split(":").map(Number);
+  return formatTime(hour, minute);
 }

@@ -236,7 +236,7 @@ export const ALL_ROUTES: Route[] = [...BAHIRDAR_ROUTES, ...GONDAR_ROUTES];
 
 export const TERMINAL_NAMES: Record<string, string> = {
   BAHIRDAR: "Bahirdar",
-  GONDAR: "Gondar (Gonder)",
+  GONDAR: "Gondar",
   WERETA: "Wereta",
   ADDIS_ABABA: "Addis Ababa",
   DESSIE: "Dessie",

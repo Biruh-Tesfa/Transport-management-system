@@ -235,7 +235,7 @@ export default function DriverManifestPage() {
             </p>
           </section>
         ) : (
-          <div className="portal-grid">
+          <div className="portal-grid" style={{ gridTemplateColumns: "1fr" }}>
             {trips.map((trip) => (
               <section className="panel" key={trip.tripId}>
                 <p className="eyebrow">
@@ -277,7 +277,7 @@ export default function DriverManifestPage() {
                           ))}
                         </ul>
                         <button
-                          className="primary-button"
+                          className="manifest-verify"
                           type="button"
                           disabled={booking.allBoarded || busyBookingId === booking.bookingId}
                           onClick={() => verifyBooking(booking.bookingId)}

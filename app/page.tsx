@@ -396,7 +396,7 @@ export default function Home({
     setBookingError(
       lang === "EN"
         ? "Your previous payment link expired. You can update your details and pay again."
-        : "የከፈተ ክፍያ ማስተላለፊ ቼክ ተሞከረ። ቁጥርዎን እና ስልክዎን ማዛተቡ ይችላሉ እና ነገር ማድረግ ይችላሉ።"
+        : "የቀድሞው የክፍያ ጊዜ አልፏል። መረጃዎን አዘምነው በድጋሚ መክፈል ይችላሉ።"
     );
     setIsSubmittingBooking(false);
     setVerifyError("");
@@ -698,12 +698,12 @@ export default function Home({
             <p className="eyebrow">
               {lang === "EN"
                 ? `${originName} regional terminal`
-                : `${originNameAm} ዋና ተርሚናል`}
+                : `${originNameAm} ክልላዊ ተርሚናል`}
             </p>
             <h1>
               {lang === "EN"
                 ? "Where are you travelling?"
-                : "የት ነዉ የሚጓዙት?"}
+                : "የት ነው የሚጓዙት?"}
             </h1>
           </div>
           <div className="search-card">
@@ -972,13 +972,15 @@ export default function Home({
               >
                 <div>
                   <strong style={{ fontSize: 13 }}>
-                    {pendingStale ? "Payment lock expired" : "Pending payment"}
+                    {pendingStale
+                      ? lang === "EN" ? "Payment lock expired" : "የክፍያ ጊዜ አልፏል"
+                      : lang === "EN" ? "Pending payment" : "በመጠባበቅ ላይ ያለ ክፍያ"}
                   </strong>
                   <p style={{ margin: "4px 0 0", color: "#92400e", fontSize: 12 }}>
                     {pendingStale
                       ? lang === "EN"
                         ? "Your booking lock expired. Update your details and continue to get a new one."
-                        : "የቦታ ሙሉ ጊዜ ይጨፍኛል። ስምዎንና ስልክዎን አዛውርቤ፣ ነገር ማድረግ።"
+                        : "የቦታ ማስያዣ ጊዜዎ አልፏል። መረጃዎን አዘምነው አዲስ ለማግኘት ይቀጥሉ።"
                       : `${pendingBooking.routeName} · ${pendingBooking.departureLabel} · ${pendingBooking.totalEtb} ETB`}
                   </p>
                 </div>
@@ -1010,7 +1012,9 @@ export default function Home({
                     }
                   }}
                 >
-                  {pendingStale ? "Start again" : "Continue payment"}
+                  {pendingStale
+                    ? lang === "EN" ? "Start again" : "እንደገና ጀምር"
+                    : lang === "EN" ? "Continue payment" : "ክፍያውን ቀጥል"}
                 </button>
               </div>
             </div>
@@ -1029,7 +1033,7 @@ export default function Home({
             </p>
             <div className="status-grid">
               <div>
-                <strong>{statusTrips.filter((trip) => trip.vehicleId).length}</strong>
+                <strong>{statusTrips.filter((trip) => trip.vehicleId && trip.status !== "CANCELLED").length}</strong>
                 <span>
                   {travelDay === "today"
                     ? lang === "EN" ? "Departures today" : "የዛሬ ጉዞዎች"
@@ -1060,7 +1064,7 @@ export default function Home({
                 <p>
                   {lang === "EN"
                     ? "Send money to the account shown, then verify your Transaction Reference ID to confirm your booking."
-                    : "ላይ የተለዩን መለኪያ ወለዶ ላይ ይላቀው፣ ቦታዎን ዝግጅም ለመረጋገጥ መተግበሪያ ID-ውን ያረጋግጡ።"}
+                    : "የሚታየውን አካውንት በመጠቀም ገንዘብ ይላኩ፣ በመቀጠል ቦታዎን ለማረጋገጥ የትራንዛክሽን ማጣቀሻ ID-ዎን ያረጋግጡ።"}
                 </p>
               </div>
             </div>
@@ -1077,7 +1081,7 @@ export default function Home({
                 <p>
                   {lang === "EN"
                     ? "Check.et verifies your payment instantly against bank records."
-                    : "Check.et ክፍያዎን በባንክ ሕመሦች በውስጥ ይረጋግጣል።"}
+                    : "Check.et ክፍያዎን ከባንክ መዝገብ ጋር በማመሳከር ወዲያውኑ ያረጋግጣል።"}
                 </p>
               </div>
             </div>
@@ -1251,14 +1255,14 @@ export default function Home({
                           disabled={isSubmittingBooking}
                         >
                           {isSubmittingBooking
-                            ? (lang === "EN" ? "Creating booking…" : "ቦታ ማስያዝ በመቀየሩ…")
+                            ? (lang === "EN" ? "Creating booking…" : "ቦታ በማስያዝ ላይ…")
                             : (lang === "EN" ? "Continue to payment" : "ወደ ክፍያ ይቀጥሉ")}
                         </button>
                       </>
                     ) : paymentStep === "verifying" ? (
                       <div className="verify-loading">
                         <div className="verify-spinner" aria-hidden="true" />
-                        <p>{lang === "EN" ? "Verifying your payment…" : "ክፍያዎን በመረጋገጡ…"}</p>
+                        <p>{lang === "EN" ? "Verifying your payment…" : "ክፍያዎን በማረጋገጥ ላይ…"}</p>
                         <span className="verify-loading-hint">
                           {lang === "EN"
                             ? "Please keep this page open. Bank checks can take a couple of minutes — we keep trying for you."
@@ -1303,7 +1307,7 @@ export default function Home({
                           <p className="verify-hint">
                             {lang === "EN"
                               ? "Send money to one of the accounts below, then enter your Transaction Reference ID (e.g. DLL7VB5QOF)."
-                              : "አንድ መለኪያ ወለዶ ላይ ይላቀው፣ ቀላል ትርክዛችን መተግበሪያ ID-ውን ያስገቡ (ምላሳ DLL7VB5QOF)."}
+                              : "ከታች ካሉት አካውንቶች ወደ አንዱ ገንዘብ ይላኩ፣ በመቀጠል የትራንዛክሽን ማጣቀሻ ID-ዎን ያስገቡ (ለምሳሌ DLL7VB5QOF)።"}
                           </p>
                           <div className="verify-accounts">
                             <div className="verify-account">
@@ -1340,7 +1344,7 @@ export default function Home({
                             />
                             <div className="verify-bank-select">
                               <label>
-                                <span>{lang === "EN" ? "Payment method" : "መረጃ የምክፈቱ"}</span>
+                                <span>{lang === "EN" ? "Payment method" : "የክፍያ ዘዴ"}</span>
                               </label>
                               <select value={selectedBank} onChange={(e) => setSelectedBank(e.target.value as "telebirr" | "cbe")}>
                                 <option value="telebirr">{lang === "EN" ? "Telebirr" : "ቴሌቢር"}</option>
@@ -1359,13 +1363,13 @@ export default function Home({
                             }}
                             disabled={!transactionRef.trim()}
                           >
-                            {lang === "EN" ? "Verify Payment" : "ክፍያዊ ያረጋግጡ"}
+                            {lang === "EN" ? "Verify Payment" : "ክፍያውን ያረጋግጡ"}
                           </button>
                           <button
                             className="secondary-button"
                             onClick={() => setPaymentStep("idle")}
                           >
-                            {lang === "EN" ? "Change details" : "ዝማኔን ዝግጅሙ"}
+                            {lang === "EN" ? "Change details" : "ዝርዝሮችን ቀይር"}
                           </button>
                         </div>
                       </>

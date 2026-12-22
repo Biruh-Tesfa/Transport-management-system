@@ -91,7 +91,6 @@ export async function GET(request: Request) {
        WHERE terminal.code = $2
          AND (t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::date =
              d.service_date + 1 + CASE WHEN $1 = 'tomorrow' THEN 1 ELSE 0 END
-         AND t.departure_at > NOW()
          AND t.status NOT IN ('CANCELLED', 'DEPARTED')
          AND t.vehicle_id IS NOT NULL
        ORDER BY t.departure_at`,

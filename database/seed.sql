@@ -7,7 +7,7 @@ BEGIN;
 INSERT INTO terminals (code, name, city, region)
 VALUES
   ('BAHIRDAR', 'Bahirdar', 'Bahirdar', 'Amhara'),
-  ('GONDAR', 'Gondar (Gonder)', 'Gondar', 'Amhara'),
+  ('GONDAR', 'Gondar', 'Gondar', 'Amhara'),
   ('WERETA', 'Wereta', 'Wereta', 'Amhara'),
   ('ADDIS_ABABA', 'Addis Ababa', 'Addis Ababa', 'Addis Ababa'),
   ('DESSIE', 'Dessie', 'Dessie', 'Amhara'),
