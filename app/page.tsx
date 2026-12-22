@@ -671,9 +671,7 @@ export default function Home({
         brandHref={mode === "admin-passenger" ? "/admin" : "/"}
         actions={
           <>
-            {mode === "passenger" ? (
-              <SupportCenter mode="PASSENGER" terminalId={originTerminalId} />
-            ) : null}
+            <SupportCenter mode="PASSENGER" terminalId={originTerminalId} />
             <div className="language-switch" aria-label="Language">
               <button
                 className={lang === "EN" ? "active" : ""}
