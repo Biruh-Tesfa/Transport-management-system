@@ -192,6 +192,8 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
   const [modal, setModal] = useState<ModalKind>(null);
   const [flash, setFlash] = useState("");
   const [flashError, setFlashError] = useState("");
+  const [processingVehicleId, setProcessingVehicleId] = useState<string | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
   const [assignVehicleId, setAssignVehicleId] = useState("");
   const [assignFare, setAssignFare] = useState("");
   const [swapVehicleId, setSwapVehicleId] = useState("");
@@ -313,6 +315,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
       return;
     }
 
+    setIsProcessing(true);
     try {
       await apiRequest("/api/admin/vehicles", "POST", {
         plateNumber: newPlate.trim().toUpperCase(),
@@ -328,6 +331,8 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
     } catch (error) {
       showErr(error instanceof Error ? error.message : "Could not add vehicle.");
       return;
+    } finally {
+      setIsProcessing(false);
     }
 
     showOk(`${newPlate.trim().toUpperCase()} added to the queue. Assign a departure when ready.`);
@@ -343,6 +348,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
   };
 
   const handleQueueVehicle = async (vehicleId: string) => {
+    setIsProcessing(true);
     try {
       await apiRequest(`/api/admin/vehicles/${encodeURIComponent(vehicleId)}/queue`, "POST", {
         routeId,
@@ -353,6 +359,8 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
     } catch (error) {
       showErr(error instanceof Error ? error.message : "Could not add vehicle to queue.");
       return;
+    } finally {
+      setIsProcessing(false);
     }
     showOk("Driver added to the end of this terminal's queue. Assign a departure next.");
   };
@@ -361,13 +369,16 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
     if (modal?.kind !== "assign" || !assignVehicleId) return;
     const fare = parseFloat(assignFare);
     if (!fare || fare <= 0) { showErr("Enter a valid fare."); return; }
+    setIsProcessing(true);
     try {
       await apiRequest(`/api/admin/trips/${encodeURIComponent(modal.tripId)}/assign`, "POST", {
         vehicleId: assignVehicleId, fareEtb: fare,
         terminalId: route?.originTerminalId, actorLabel: actorName,
       });
       await reloadAdminData();
-    } catch (error) { showErr(error instanceof Error ? error.message : "Could not assign vehicle."); return; }
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not assign vehicle."); return; } finally {
+      setIsProcessing(false);
+    }
     const v = routeVehicles.find((x) => x.vehicleId === assignVehicleId);
     showOk(`${v?.plateNumber} assigned. Trip is now OPEN for booking.`);
     setModal(null); setAssignVehicleId(""); setAssignFare("");
@@ -393,11 +404,14 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
         showErr("That departure time has passed. Choose a future time or schedule it for tomorrow.");
         return;
       }
+      setIsProcessing(true);
       await apiRequest("/api/admin/trips", "POST", {
         routeId, departureAt: departure.toISOString(), fareEtb: route.defaultFareBus,
         terminalId: route?.originTerminalId, actorLabel: actorName,
       });
-    } catch (error) { showErr(error instanceof Error ? error.message : "Could not add trip."); return; }
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not add trip."); return; } finally {
+      setIsProcessing(false);
+    }
     showOk(`Trip slot added for ${formatTime(h, m)} (${travelDay}). Assign a vehicle to open it.`);
     setModal(null); setNewHour("6"); setNewMinute("0");
     try {
@@ -409,13 +423,16 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
 
   const handleSwap = async () => {
     if (modal?.kind !== "swap" || !swapVehicleId) return;
+    setIsProcessing(true);
     try {
       await apiRequest(`/api/admin/trips/${encodeURIComponent(modal.tripId)}/swap`, "POST", {
         newVehicleId: swapVehicleId, reason: swapReason,
         terminalId: route?.originTerminalId, actorLabel: actorName,
       });
       await reloadAdminData();
-    } catch (error) { showErr(error instanceof Error ? error.message : "Could not swap vehicle."); return; }
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not swap vehicle."); return; } finally {
+      setIsProcessing(false);
+    }
     showOk(`Swap done. SMS alerts queued.`);
     setModal(null); setSwapVehicleId(""); setSwapReason("BREAKDOWN");
   };
@@ -424,30 +441,37 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
     if (modal?.kind !== "delay") return;
     const mins = parseInt(delayMin, 10);
     if (!mins || mins < 1) { showErr("Enter a valid delay."); return; }
+    setIsProcessing(true);
     try {
       await apiRequest(`/api/admin/trips/${encodeURIComponent(modal.tripId)}/delay`, "POST", {
         delayMinutes: mins, terminalId: route?.originTerminalId, actorLabel: actorName,
       });
       await reloadAdminData();
-    } catch (error) { showErr(error instanceof Error ? error.message : "Could not set delay."); return; }
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not set delay."); return; } finally {
+      setIsProcessing(false);
+    }
     showOk(`Delay set. SMS dispatched.`);
     setModal(null);
   };
 
   const handleCancel = async () => {
     if (modal?.kind !== "cancel" || !cancelReason.trim()) return;
+    setIsProcessing(true);
     try {
       await apiRequest(`/api/admin/trips/${encodeURIComponent(modal.tripId)}/cancel`, "POST", {
         reason: cancelReason, terminalId: route?.originTerminalId, actorLabel: actorName,
       });
       await reloadAdminData();
-    } catch (error) { showErr(error instanceof Error ? error.message : "Could not cancel trip."); return; }
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not cancel trip."); return; } finally {
+      setIsProcessing(false);
+    }
     showOk(`Trip cancelled. Auto-refunds queued.`);
     setModal(null); setCancelReason("");
   };
 
   const handleWalkin = async () => {
     if (!walkinTripId || !walkinName.trim() || !walkinPhone.trim()) return;
+    setIsProcessing(true);
     try {
       await apiRequest("/api/admin/walkin", "POST", {
         tripId: walkinTripId, buyerName: walkinName, buyerPhone: walkinPhone,
@@ -455,18 +479,23 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
         terminalId: route?.originTerminalId, actorLabel: actorName,
       });
       await reloadAdminData();
-    } catch (error) { showErr(error instanceof Error ? error.message : "Could not issue ticket."); return; }
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not issue ticket."); return; } finally {
+      setIsProcessing(false);
+    }
     showOk(`Walk-in ticket issued for ${walkinName}.`);
     setModal(null); setWalkinName(""); setWalkinPhone(""); setWalkinQty(1); setWalkinTripId("");
   };
 
   const handleRemoveTrip = async (tripId: string) => {
+    setIsProcessing(true);
     try {
       await apiRequest(`/api/admin/trips/${encodeURIComponent(tripId)}`, "DELETE", {
         terminalId: route?.originTerminalId, actorLabel: actorName,
       });
       await reloadAdminData();
-    } catch (error) { showErr(error instanceof Error ? error.message : "Could not remove trip."); return; }
+    } catch (error) { showErr(error instanceof Error ? error.message : "Could not remove trip."); return; } finally {
+      setIsProcessing(false);
+    }
     showOk("Trip slot removed and vehicle returned to queue.");
   };
 
@@ -624,7 +653,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                                   <button className="primary-small" style={{ fontSize:10,height:28,padding:"0 8px" }} onClick={() => { setAssignVehicleId(""); setAssignFare(String(route.defaultFareBus)); setModal({ kind:"assign", tripId:t.tripId }); }}>Assign</button>
                                 )}
                                 {unassigned && occupied === 0 && t.status !== "CANCELLED" && (
-                                  <button className="danger-small" style={{ fontSize:10,height:28,padding:"0 7px" }} onClick={() => handleRemoveTrip(t.tripId)}>Remove</button>
+                                  <button className="danger-small" style={{ fontSize:10,height:28,padding:"0 7px" }} disabled={isProcessing} onClick={() => handleRemoveTrip(t.tripId)}>{isProcessing ? "…" : "Remove"}</button>
                                 )}
                                 {!unassigned && t.status !== "CANCELLED" && t.status !== "DEPARTED" && (
                                   <>
@@ -698,30 +727,39 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                         <span style={{ fontSize:9,color:"#6b7280",display:"block" }}>{v.mahberat}</span>
                       </div>
                       <div className="queue-actions">
-                        <button className="icon-small" aria-label={`Move ${v.plateNumber} up`} disabled={idx === 0} onClick={async () => {
+                        <button className="icon-small" aria-label={`Move ${v.plateNumber} up`} disabled={idx === 0 || processingVehicleId === v.vehicleId} onClick={async () => {
+                          setProcessingVehicleId(v.vehicleId);
                           try {
                             await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"MOVE_UP", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName });
                             await reloadAdminData();
                           } catch (error) {
                             showErr(error instanceof Error ? error.message : "Could not move vehicle.");
+                          } finally {
+                            setProcessingVehicleId(null);
                           }
-                        }}>↑</button>
-                        <button className="icon-small" aria-label={`Move ${v.plateNumber} down`} disabled={idx === queuedVehicles.length - 1} onClick={async () => {
+                        }}>{processingVehicleId === v.vehicleId ? "…" : "↑"}</button>
+                        <button className="icon-small" aria-label={`Move ${v.plateNumber} down`} disabled={idx === queuedVehicles.length - 1 || processingVehicleId === v.vehicleId} onClick={async () => {
+                          setProcessingVehicleId(v.vehicleId);
                           try {
                             await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"MOVE_DOWN", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName });
                             await reloadAdminData();
                           } catch (error) {
                             showErr(error instanceof Error ? error.message : "Could not move vehicle.");
+                          } finally {
+                            setProcessingVehicleId(null);
                           }
-                        }}>↓</button>
-                        <button className="icon-small" title="Maintenance hold" onClick={async () => {
+                        }}>{processingVehicleId === v.vehicleId ? "…" : "↓"}</button>
+                        <button className="icon-small" title="Maintenance hold" disabled={processingVehicleId === v.vehicleId} onClick={async () => {
+                          setProcessingVehicleId(v.vehicleId);
                           try {
                             await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"SET_MAINTENANCE", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName });
                             await reloadAdminData();
                           } catch (error) {
                             showErr(error instanceof Error ? error.message : "Could not set maintenance.");
+                          } finally {
+                            setProcessingVehicleId(null);
                           }
-                        }} style={{ color: "#a33e3e" }}>⚠</button>
+                        }} style={{ color: "#a33e3e" }}>{processingVehicleId === v.vehicleId ? "…" : "⚠"}</button>
                       </div>
                     </div>
                   ))
@@ -741,7 +779,14 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                           <a href={`tel:${vehicle.driverPhone}`} style={{ fontSize: 10 }}>Call {vehicle.driverPhone}</a>
                         ) : null}
                       </div>
-                      <button className="checkin-button" onClick={() => handleQueueVehicle(vehicle.vehicleId)}>Add to queue</button>
+                      <button className="checkin-button" disabled={processingVehicleId === vehicle.vehicleId} onClick={async () => {
+                        setProcessingVehicleId(vehicle.vehicleId);
+                        try {
+                          await handleQueueVehicle(vehicle.vehicleId);
+                        } finally {
+                          setProcessingVehicleId(null);
+                        }
+                      }}>{processingVehicleId === vehicle.vehicleId ? "…" : "Add to queue"}</button>
                     </div>
                   ))}
                 </div>
@@ -753,14 +798,17 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                     <strong>{vehicle.plateNumber}</strong>
                     <span>Maintenance · {vehicle.type === "BUS" ? "Bus" : "Minibus"} · {vehicle.seatCapacity} seats</span>
                   </div>
-                  <button className="checkin-button" onClick={async () => {
-                    try {
-                      await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"CLEAR_MAINTENANCE", vehicleId:vehicle.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName });
-                      await reloadAdminData();
-                    } catch (error) {
-                      showErr(error instanceof Error ? error.message : "Could not clear maintenance.");
-                    }
-                  }}>Return to queue</button>
+                      <button className="checkin-button" disabled={processingVehicleId === vehicle.vehicleId} onClick={async () => {
+                        setProcessingVehicleId(vehicle.vehicleId);
+                        try {
+                          await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"CLEAR_MAINTENANCE", vehicleId:vehicle.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName });
+                          await reloadAdminData();
+                        } catch (error) {
+                          showErr(error instanceof Error ? error.message : "Could not clear maintenance.");
+                        } finally {
+                          setProcessingVehicleId(null);
+                        }
+                      }}>{processingVehicleId === vehicle.vehicleId ? "…" : "Return to queue"}</button>
                 </div>
               ))}
             </section>
@@ -813,7 +861,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                   <input type="checkbox" checked={driverAgreed} onChange={(event) => setDriverAgreed(event.target.checked)} />
                   <span>The driver agreed to join this terminal&apos;s queue.</span>
                 </label>
-                <button className="primary-button" onClick={handleAddVehicle} disabled={!driverAgreed}>Add agreed driver to queue</button>
+                <button className="primary-button" onClick={handleAddVehicle} disabled={!driverAgreed || isProcessing}>{isProcessing ? "Adding…" : "Add agreed driver to queue"}</button>
               </div>
             )}
 
@@ -837,7 +885,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                     <span>Fare (ETB)</span>
                     <input type="number" value={assignFare} onChange={(e) => setAssignFare(e.target.value)} style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 12px",width:"100%" }} />
                   </label>
-                  <button className="primary-button" style={{ marginTop:8 }} onClick={handleAssign} disabled={!assignVehicleId||!assignFare}>Assign vehicle</button>
+                  <button className="primary-button" style={{ marginTop:8 }} onClick={handleAssign} disabled={!assignVehicleId||!assignFare||isProcessing}>{isProcessing ? "Assigning…" : "Assign vehicle"}</button>
                 </div>
               );
             })()}
@@ -853,7 +901,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                 <div style={{ background:"#f8f9fa",borderRadius:8,padding:"8px 12px",fontSize:12,color:"#6b7280" }}>
                   Preview: <strong>{formatTime(parseInt(newHour)||0,parseInt(newMinute)||0)}</strong> {periodFor(parseInt(newHour)||0)}
                 </div>
-                <button className="primary-button" style={{ marginTop:8 }} onClick={handleAddTrip}>Add departure slot</button>
+                <button className="primary-button" style={{ marginTop:8 }} onClick={handleAddTrip} disabled={isProcessing}>{isProcessing ? "Adding…" : "Add departure slot"}</button>
               </div>
             )}
 
@@ -883,7 +931,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                     </select>
                   </label>
                   <p style={{ fontSize:11,color:"#6b7280" }}>Capacity guard: replacement must hold ≥ {occupied} seats.</p>
-                  <button className="primary-button" onClick={handleSwap} disabled={!swapVehicleId}>Validate &amp; transfer</button>
+                  <button className="primary-button" onClick={handleSwap} disabled={!swapVehicleId||isProcessing}>{isProcessing ? "Swapping…" : "Validate & transfer"}</button>
                 </div>
               );
             })()}
@@ -898,7 +946,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                     <span style={{ display:"block",marginTop:3 }}>SMS will be sent to all paid passengers.</span>
                   </div>
                   <label><span>Delay (minutes)</span><input type="number" min={1} value={delayMin} onChange={(e) => setDelayMin(e.target.value)} style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 12px",width:"100%",fontSize:20,fontWeight:700 }} /></label>
-                  <button className="primary-button" onClick={handleDelay}>Set delay &amp; notify</button>
+                  <button className="primary-button" onClick={handleDelay} disabled={isProcessing}>{isProcessing ? "Setting…" : "Set delay & notify"}</button>
                 </div>
               );
             })()}
@@ -913,7 +961,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                     <span style={{ display:"block",marginTop:3 }}>{route.destination} · {t ? formatTime(t.launchHour,t.launchMinute) : "—"} · {t?.paidSeats??0} paid passengers will be auto-refunded.</span>
                   </div>
                   <label><span>Mandatory reason</span><input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="e.g. Vehicle breakdown" style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 12px",width:"100%" }} /></label>
-                  <button className="primary-button" style={{ background:"#dc2626" }} onClick={handleCancel} disabled={!cancelReason.trim()}>Confirm cancellation</button>
+                  <button className="primary-button" style={{ background:"#dc2626" }} onClick={handleCancel} disabled={!cancelReason.trim()||isProcessing}>{isProcessing ? "Cancelling…" : "Confirm cancellation"}</button>
                 </div>
               );
             })()}
@@ -939,7 +987,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                     <span style={{ display:"block",color:"#6b7280",marginTop:3 }}>Total: {(trips.find((t)=>t.tripId===walkinTripId)?.fareEtb??0)*walkinQty} ETB · Issued by {actorName}</span>
                   </div>
                 )}
-                <button className="primary-button" onClick={handleWalkin} disabled={!walkinTripId||!walkinName.trim()||!walkinPhone.trim()}>Issue walk-in ticket</button>
+                <button className="primary-button" onClick={handleWalkin} disabled={!walkinTripId||!walkinName.trim()||!walkinPhone.trim()||isProcessing}>{isProcessing ? "Issuing…" : "Issue walk-in ticket"}</button>
               </div>
             )}
           </aside>
