@@ -1343,7 +1343,7 @@ export default function Home({
                                 <span>{lang === "EN" ? "Payment method" : "የክፍያ ዘዴ"}</span>
                               </label>
                               <select value={selectedBank} onChange={(e) => setSelectedBank(e.target.value as "telebirr" | "cbe")}>
-                                <option value="telebirr">{lang === "EN" ? "Telebirr" : "ቴሌቢር"}</option>
+                                <option value="telebirr">{lang === "EN" ? "Telebirr" : "ቴሌብር"}</option>
                                 <option value="cbe">{lang === "EN" ? "CBE" : "የኢትዮጵያ ባንክ"}</option>
                               </select>
                             </div>
