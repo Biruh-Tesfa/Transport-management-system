@@ -237,6 +237,38 @@ export async function POST(request: Request) {
 
   // ── Step 3: Reject duplicates flagged by Check.et ────────────────────────
   if (verified.isDuplicate) {
+    // Cancel the booking and restore seats so the user can start fresh.
+    try {
+      const cancelClient = await db.connect();
+      try {
+        await cancelClient.query("BEGIN");
+        await cancelClient.query(
+          `UPDATE bookings SET status = 'CANCELLED', updated_at = NOW() WHERE booking_id = $1 AND status = 'PENDING_PAYMENT'`,
+          [bookingId]
+        );
+        const bookingRow = await cancelClient.query<{ trip_id: string; ticket_quantity: number }>(
+          `SELECT trip_id, ticket_quantity FROM bookings WHERE booking_id = $1`,
+          [bookingId]
+        );
+        if (bookingRow.rowCount && bookingRow.rowCount > 0) {
+          await cancelClient.query(
+            `UPDATE trip_schedules SET remaining_seats = remaining_seats + $1, updated_at = NOW() WHERE trip_id = $2`,
+            [bookingRow.rows[0].ticket_quantity, bookingRow.rows[0].trip_id]
+          );
+        }
+        await cancelClient.query(
+          `UPDATE payment_transactions SET status = 'FAILED', webhook_verified_at = NOW() WHERE booking_id = $1 AND status = 'INITIATED'`,
+          [bookingId]
+        );
+        await cancelClient.query("COMMIT");
+      } catch {
+        await cancelClient.query("ROLLBACK");
+      } finally {
+        cancelClient.release();
+      }
+    } catch {
+      // ignore cleanup errors
+    }
     return NextResponse.json(
       { error: "This transaction reference has already been used.", code: "DUPLICATE_REFERENCE" },
       { status: 409 }
@@ -346,7 +378,20 @@ export async function POST(request: Request) {
       [transactionNumber, bookingId]
     );
     if ((byRef.rowCount ?? 0) > 0) {
-      await client.query("ROLLBACK");
+      // Cancel the booking and restore seats so the user can start fresh.
+      await client.query(
+        `UPDATE bookings SET status = 'CANCELLED', updated_at = NOW() WHERE booking_id = $1 AND status = 'PENDING_PAYMENT'`,
+        [bookingId]
+      );
+      await client.query(
+        `UPDATE trip_schedules SET remaining_seats = remaining_seats + $1, updated_at = NOW() WHERE trip_id = $2`,
+        [locked.ticket_quantity, locked.trip_id]
+      );
+      await client.query(
+        `UPDATE payment_transactions SET status = 'FAILED', webhook_verified_at = NOW() WHERE booking_id = $1 AND status = 'INITIATED'`,
+        [bookingId]
+      );
+      await client.query("COMMIT");
       return NextResponse.json(
         { error: "This transaction reference has already been used.", code: "DUPLICATE_REFERENCE" },
         { status: 409 }
