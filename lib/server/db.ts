@@ -37,13 +37,24 @@ export async function resolveRouteId(
   db: ReturnType<typeof getPostgresPool>,
   route: string
 ): Promise<string | null> {
-  const result = await db.query<{ route_id: string }>(
-    `SELECT route_id FROM routes
-     WHERE route_id::text = $1 OR public_code = $1
-     LIMIT 1`,
-    [route]
-  );
-  return result.rows[0]?.route_id ?? null;
+  try {
+    const result = await db.query<{ route_id: string }>(
+      `SELECT route_id FROM routes
+       WHERE route_id::text = $1 OR public_code = $1
+       LIMIT 1`,
+      [route]
+    );
+    return result.rows[0]?.route_id ?? null;
+  } catch {
+    // Fallback if public_code column doesn't exist (old schema).
+    const result = await db.query<{ route_id: string }>(
+      `SELECT route_id FROM routes
+       WHERE route_id::text = $1
+       LIMIT 1`,
+      [route]
+    );
+    return result.rows[0]?.route_id ?? null;
+  }
 }
 
 export async function resolveTerminalId(
