@@ -10,7 +10,7 @@ export default function AdminHomeClient() {
   const session = useDemoAdminSession();
 
   useEffect(() => {
-    if (!session) router.replace("/auth_admin");
+    if (!session) router.replace("/sign-in");
   }, [router, session]);
 
   if (!session) {

@@ -241,7 +241,7 @@ export default function Home({
 
   useEffect(() => {
     if (mode === "admin-passenger" && !storedAdminSession) {
-      router.replace("/auth_admin");
+      router.replace("/sign-in");
     }
   }, [mode, router, storedAdminSession]);
   const [lang, setLang] = useState<Lang>("EN");
@@ -1308,7 +1308,7 @@ export default function Home({
                           <div className="verify-accounts">
                             <div className="verify-account">
                               <span className="verify-account-label">
-                                {lang === "EN" ? "Telebirr" : "ቴሌቢር"}
+                                {lang === "EN" ? "Telebirr" : "ቴሌብር"}
                               </span>
                               <span className="verify-account-value">
                                 {process.env.NEXT_PUBLIC_TELEBIRR_ACCOUNT ?? "0912345678"}
@@ -1340,7 +1340,7 @@ export default function Home({
                             />
                             <div className="verify-bank-select">
                               <label>
-                                <span>{lang === "EN" ? "Payment method" : "የክፍያ ዘዴ"}</span>
+                                <span>{lang === "EN" ? "Payment method" : "የክፍያ አማራጭ"}</span>
                               </label>
                               <select value={selectedBank} onChange={(e) => setSelectedBank(e.target.value as "telebirr" | "cbe")}>
                                 <option value="telebirr">{lang === "EN" ? "Telebirr" : "ቴሌብር"}</option>

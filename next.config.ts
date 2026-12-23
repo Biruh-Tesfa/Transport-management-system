@@ -4,13 +4,8 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
-        source: "/sign-in",
-        destination: "/auth_admin",
-        permanent: false,
-      },
-      {
         source: "/auth-setup",
-        destination: "/auth_admin",
+        destination: "/sign-in",
         permanent: false,
       },
     ];

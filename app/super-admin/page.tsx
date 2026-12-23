@@ -51,7 +51,7 @@ export default function SuperAdminPage() {
   const [loadingAudit, setLoadingAudit] = useState(false);
 
   useEffect(() => {
-    if (!session) router.replace("/auth_super_admin");
+    if (!session) router.replace("/sign-in");
   }, [router, session]);
 
   useEffect(() => {
@@ -120,7 +120,7 @@ export default function SuperAdminPage() {
               type="button"
               onClick={() => {
                 clearDemoSuperAdminSession();
-                router.replace("/auth_super_admin");
+                router.replace("/sign-in");
               }}
             >
               Sign out

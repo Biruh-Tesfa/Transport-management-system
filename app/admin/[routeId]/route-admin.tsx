@@ -247,7 +247,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
     if (superAdminSession) {
       router.replace("/super-admin");
     } else if (!adminSession) {
-      router.replace("/auth_admin");
+      router.replace("/sign-in");
     } else {
       router.replace(`/admin/${adminSession.routeId}`);
     }
@@ -524,7 +524,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                 type="button"
                 onClick={() => {
                   clearDemoSuperAdminSession();
-                  router.replace("/auth_super_admin");
+                  router.replace("/sign-in");
                 }}
               >
                 Sign out

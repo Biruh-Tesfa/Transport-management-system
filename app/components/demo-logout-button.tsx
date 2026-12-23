@@ -12,7 +12,7 @@ export default function DemoLogoutButton() {
       type="button"
       onClick={() => {
         clearDemoAdminSession();
-        router.replace("/auth_admin");
+        router.replace("/sign-in");
       }}
     >
       Sign out

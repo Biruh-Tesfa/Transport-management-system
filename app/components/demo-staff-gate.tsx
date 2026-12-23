@@ -11,7 +11,7 @@ export default function DemoStaffGate({ children }: { children: ReactNode }) {
   const superAdminSession = useDemoSuperAdminSession();
 
   useEffect(() => {
-    if (!session && !superAdminSession) router.replace("/auth_admin");
+    if (!session && !superAdminSession) router.replace("/sign-in");
   }, [router, session, superAdminSession]);
 
   if (!session && !superAdminSession) {
