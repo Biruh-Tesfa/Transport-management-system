@@ -1,25 +1,18 @@
 "use client";
 
-import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import RouteAdminClient from "@/app/admin/[routeId]/route-admin";
-import { useDemoAdminSession } from "@/app/components/use-demo-admin-session";
+import { catalogRoutes, useRouteCatalog } from "@/lib/route-catalog";
 
 export default function AdminHomeClient() {
-  const router = useRouter();
-  const session = useDemoAdminSession();
+  useRouteCatalog();
+  const [routeId, setRouteId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!session) router.replace("/sign-in");
-  }, [router, session]);
+    const routes = catalogRoutes();
+    if (routes.length) setRouteId(routes[0].routeId);
+  }, []);
 
-  if (!session) {
-    return (
-      <main className="auth-screen">
-        <p role="status">Loading your terminal dashboard...</p>
-      </main>
-    );
-  }
-
-  return <RouteAdminClient routeId={session.routeId} />;
+  if (!routeId) return null;
+  return <RouteAdminClient routeId={routeId} />;
 }
