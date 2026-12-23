@@ -130,8 +130,9 @@ export async function PATCH(
     }
 
     else {
-      // MOVE_UP or MOVE_DOWN — swap queue_position values with neighbor.
-      const direction = b.action === "MOVE_UP" ? -1 : 1;
+      // MOVE_UP or MOVE_DOWN — swap queue_position with the actual neighbor
+      // (previous or next in sorted order), not an assumed consecutive value.
+      const isUp = b.action === "MOVE_UP";
 
       const posResult = await client.query<{ queue_position: number }>(
         `SELECT queue_position FROM vehicle_queue
@@ -143,21 +144,26 @@ export async function PATCH(
         return NextResponse.json({ error: "Vehicle is not waiting in this queue." }, { status: 409 });
       }
       const currentPos = posResult.rows[0].queue_position;
-      const targetPos = currentPos + direction;
 
-      // Find the neighbor at targetPos.
-      const neighborResult = await client.query<{ vehicle_id: string }>(
-        `SELECT vehicle_id FROM vehicle_queue
-         WHERE route_id = $1 AND queue_position = $2 AND status = 'WAITING'`,
-        [resolvedRouteId, targetPos]
+      // Find the actual adjacent neighbor in the sorted queue.
+      const neighborResult = await client.query<{ vehicle_id: string; queue_position: number }>(
+        isUp
+          ? `SELECT vehicle_id, queue_position FROM vehicle_queue
+             WHERE route_id = $1 AND status = 'WAITING' AND queue_position < $2
+             ORDER BY queue_position DESC LIMIT 1`
+          : `SELECT vehicle_id, queue_position FROM vehicle_queue
+             WHERE route_id = $1 AND status = 'WAITING' AND queue_position > $2
+             ORDER BY queue_position ASC LIMIT 1`,
+        [resolvedRouteId, currentPos]
       );
       if (neighborResult.rowCount === 0) {
         await client.query("ROLLBACK");
         return NextResponse.json({ error: "Vehicle is already at the boundary." }, { status: 409 });
       }
       const neighborId = neighborResult.rows[0].vehicle_id;
+      const neighborPos = neighborResult.rows[0].queue_position;
 
-      // Swap using a temporary position to avoid unique constraint violation.
+      // Swap positions using a temporary value to avoid unique constraint violation.
       // Use a large temp value (not -1) because queue_position has CHECK (>= 0).
       const tempPos = 999999;
       await client.query(
@@ -170,12 +176,12 @@ export async function PATCH(
       );
       await client.query(
         `UPDATE vehicle_queue SET queue_position = $1, updated_at = NOW() WHERE vehicle_id = $2 AND route_id = $3`,
-        [targetPos, b.vehicleId, resolvedRouteId]
+        [neighborPos, b.vehicleId, resolvedRouteId]
       );
 
       await writeAudit({ client, terminalId: resolvedTerminalId, actorLabel: b.actorLabel as string,
         action: b.action as string, entity: "vehicle_queue", entityId: b.vehicleId as string, routeId: resolvedRouteId,
-        after: { from: currentPos, to: targetPos } });
+        after: { from: currentPos, to: neighborPos } });
     }
 
     await client.query("COMMIT");
