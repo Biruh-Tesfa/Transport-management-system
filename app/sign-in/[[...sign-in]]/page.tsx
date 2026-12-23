@@ -1,5 +1,9 @@
-import { redirect } from "next/navigation";
+import { SignIn } from "@clerk/nextjs";
 
 export default function SignInPage() {
-  redirect("/auth_admin");
+  return (
+    <main className="auth-screen">
+      <SignIn />
+    </main>
+  );
 }

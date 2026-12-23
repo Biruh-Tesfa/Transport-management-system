@@ -10,6 +10,7 @@
     "test": "node --experimental-strip-types --test lib/server/time.test.ts"
   },
   "dependencies": {
+    "@clerk/nextjs": "^7.15.3",
     "next": "16.5.1",
     "pg": "^8.23.1",
     "react": "19.3.1",
