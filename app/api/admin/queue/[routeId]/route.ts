@@ -158,7 +158,8 @@ export async function PATCH(
       const neighborId = neighborResult.rows[0].vehicle_id;
 
       // Swap using a temporary position to avoid unique constraint violation.
-      const tempPos = -1;
+      // Use a large temp value (not -1) because queue_position has CHECK (>= 0).
+      const tempPos = 999999;
       await client.query(
         `UPDATE vehicle_queue SET queue_position = $1 WHERE vehicle_id = $2 AND route_id = $3`,
         [tempPos, b.vehicleId, resolvedRouteId]
