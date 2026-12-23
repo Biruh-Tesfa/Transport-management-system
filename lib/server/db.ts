@@ -12,11 +12,18 @@ export function getPostgresPool() {
   }
 
   if (!globalForPostgres.postgresPool) {
+    // Neon and other hosted PostgreSQL providers require SSL.
+    const needsSsl =
+      /sslmode=require/i.test(connectionString) ||
+      /neon\.tech/i.test(connectionString) ||
+      !/localhost|127\.0\.0\.1/i.test(connectionString);
+
     globalForPostgres.postgresPool = new Pool({
       connectionString,
       max: 5,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,
+      ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
     });
     globalForPostgres.postgresPool.on("error", (error) => {
       console.error("Unexpected idle PostgreSQL client error.", error);
