@@ -297,7 +297,9 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    return readApiResponse(response);
+    const result = await readApiResponse(response);
+    console.log(`API ${method} ${url} response:`, result);
+    return result;
   };
 
   const handleAddVehicle = async () => {
@@ -696,9 +698,30 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                         <span style={{ fontSize:9,color:"#6b7280",display:"block" }}>{v.mahberat}</span>
                       </div>
                       <div className="queue-actions">
-                        <button className="icon-small" aria-label={`Move ${v.plateNumber} up`} disabled={idx === 0} onClick={async () => { try { await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"MOVE_UP", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName }); await reloadAdminData(); } catch (error) { showErr(error instanceof Error ? error.message : "Could not move vehicle."); } }}>↑</button>
-                        <button className="icon-small" aria-label={`Move ${v.plateNumber} down`} disabled={idx === queuedVehicles.length - 1} onClick={async () => { try { await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"MOVE_DOWN", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName }); await reloadAdminData(); } catch (error) { showErr(error instanceof Error ? error.message : "Could not move vehicle."); } }}>↓</button>
-                        <button className="icon-small" title="Maintenance hold" onClick={async () => { try { await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"SET_MAINTENANCE", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName }); await reloadAdminData(); } catch (error) { showErr(error instanceof Error ? error.message : "Could not set maintenance."); } }} style={{ color: "#a33e3e" }}>⚠</button>
+                        <button className="icon-small" aria-label={`Move ${v.plateNumber} up`} disabled={idx === 0} onClick={async () => {
+                          try {
+                            await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"MOVE_UP", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName });
+                            await reloadAdminData();
+                          } catch (error) {
+                            showErr(error instanceof Error ? error.message : "Could not move vehicle.");
+                          }
+                        }}>↑</button>
+                        <button className="icon-small" aria-label={`Move ${v.plateNumber} down`} disabled={idx === queuedVehicles.length - 1} onClick={async () => {
+                          try {
+                            await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"MOVE_DOWN", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName });
+                            await reloadAdminData();
+                          } catch (error) {
+                            showErr(error instanceof Error ? error.message : "Could not move vehicle.");
+                          }
+                        }}>↓</button>
+                        <button className="icon-small" title="Maintenance hold" onClick={async () => {
+                          try {
+                            await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"SET_MAINTENANCE", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName });
+                            await reloadAdminData();
+                          } catch (error) {
+                            showErr(error instanceof Error ? error.message : "Could not set maintenance.");
+                          }
+                        }} style={{ color: "#a33e3e" }}>⚠</button>
                       </div>
                     </div>
                   ))
@@ -730,7 +753,14 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                     <strong>{vehicle.plateNumber}</strong>
                     <span>Maintenance · {vehicle.type === "BUS" ? "Bus" : "Minibus"} · {vehicle.seatCapacity} seats</span>
                   </div>
-                  <button className="checkin-button" onClick={async () => { try { await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"CLEAR_MAINTENANCE", vehicleId:vehicle.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName }); await reloadAdminData(); } catch (error) { showErr(error instanceof Error ? error.message : "Could not clear maintenance."); } }}>Return to queue</button>
+                  <button className="checkin-button" onClick={async () => {
+                    try {
+                      await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"CLEAR_MAINTENANCE", vehicleId:vehicle.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName });
+                      await reloadAdminData();
+                    } catch (error) {
+                      showErr(error instanceof Error ? error.message : "Could not clear maintenance.");
+                    }
+                  }}>Return to queue</button>
                 </div>
               ))}
             </section>

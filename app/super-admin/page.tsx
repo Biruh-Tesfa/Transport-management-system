@@ -7,7 +7,6 @@ import SupportCenter from "@/app/components/support-center";
 import {
   catalogRoutesForOrigin,
   catalogTerminalName,
-  useRouteCatalog,
 } from "@/lib/route-catalog";
 import { useStore } from "@/lib/store";
 import { formatTime } from "@/lib/data";
@@ -35,7 +34,6 @@ function auditDayLabel(entry: AuditEntry): string {
 }
 
 export default function SuperAdminPage() {
-  useRouteCatalog();
   const router = useRouter();
   const sessionSnapshot = useSyncExternalStore(
     subscribeToDemoSuperAdminSession,
@@ -47,9 +45,7 @@ export default function SuperAdminPage() {
     [sessionSnapshot]
   );
   const { supportThreads } = useStore();
-  const catalog = useRouteCatalog();
 
-  const [selectedTerminalId, setSelectedTerminalId] = useState<string>("");
   const [apiAudit, setApiAudit] = useState<AuditEntry[]>([]);
   const [auditError, setAuditError] = useState("");
   const [loadingAudit, setLoadingAudit] = useState(false);
@@ -59,19 +55,13 @@ export default function SuperAdminPage() {
   }, [router, session]);
 
   useEffect(() => {
-    if (session && !selectedTerminalId) {
-      setSelectedTerminalId(session.terminalId);
-    }
-  }, [session, selectedTerminalId]);
-
-  useEffect(() => {
-    if (!selectedTerminalId) return;
+    if (!session) return;
     let active = true;
     setLoadingAudit(true);
     const load = async () => {
       try {
         const response = await fetch(
-          `/api/super-admin/audit?terminalId=${encodeURIComponent(selectedTerminalId)}&days=2`,
+          `/api/super-admin/audit?terminalId=${encodeURIComponent(session.terminalId)}&days=2`,
           { cache: "no-store" }
         );
         const data = (await response.json().catch(() => null)) as { audit?: AuditEntry[]; error?: string } | null;
@@ -91,25 +81,24 @@ export default function SuperAdminPage() {
     return () => {
       active = false;
     };
-  }, [selectedTerminalId]);
+  }, [session]);
 
   const terminalThreads = useMemo(
     () =>
       supportThreads.filter(
         (thread) =>
-          thread.terminalId === selectedTerminalId &&
+          thread.terminalId === session?.terminalId &&
           thread.requesterRole === "PASSENGER"
       ),
-    [supportThreads, selectedTerminalId]
+    [supportThreads, session?.terminalId]
   );
 
   if (!session) {
     return <main className="auth-screen"><p role="status">Checking demo super-admin session...</p></main>;
   }
 
-  const allTerminals = catalog.terminals;
-  const terminalName = catalogTerminalName(selectedTerminalId);
-  const terminalRoutes = catalogRoutesForOrigin(selectedTerminalId);
+  const terminalName = catalogTerminalName(session.terminalId);
+  const terminalRoutes = catalogRoutesForOrigin(session.terminalId);
   const todayActions = apiAudit.filter((entry) => entry.day_bucket === "today");
   const yesterdayActions = apiAudit.filter((entry) => entry.day_bucket === "yesterday");
 
@@ -146,47 +135,10 @@ export default function SuperAdminPage() {
             <p className="eyebrow">Terminal oversight</p>
             <h1>{terminalName} super-admin dashboard</h1>
             <p style={{ color: "#697188", marginBottom: 0 }}>
-              Signed in as {session.username}. This dashboard is scoped to the selected terminal.
+              Signed in as {session.username}. This dashboard is scoped to your assigned terminal.
             </p>
           </div>
         </div>
-
-        {/* Terminal Partition Selector */}
-        <section className="panel" style={{ marginTop: 16 }}>
-          <div className="panel-head-row">
-            <h2>Select Terminal</h2>
-            <span className="status-pill">{allTerminals.length} terminals</span>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
-            {allTerminals.map((terminal) => (
-              <button
-                key={terminal.code}
-                type="button"
-                onClick={() => setSelectedTerminalId(terminal.code)}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                  padding: 12,
-                  border: `1px solid ${selectedTerminalId === terminal.code ? "#7186bd" : "#e1e5ed"}`,
-                  borderRadius: 8,
-                  background: selectedTerminalId === terminal.code ? "#f1f5ff" : "#fff",
-                  cursor: "pointer",
-                  textAlign: "left",
-                }}
-              >
-                <div>
-                  <strong style={{ fontSize: 12 }}>{terminal.name}</strong>
-                  <p style={{ margin: "2px 0 0", fontSize: 10, color: "#778096" }}>{terminal.nameAm}</p>
-                </div>
-                {selectedTerminalId === terminal.code && (
-                  <span style={{ color: "#7186bd", fontSize: 14 }}>✓</span>
-                )}
-              </button>
-            ))}
-          </div>
-        </section>
 
         <div className="metric-grid">
           <div className="metric-card"><span>Actions today</span><strong>{todayActions.length}</strong><em>Changes made today</em></div>
@@ -254,9 +206,8 @@ export default function SuperAdminPage() {
         </section>
 
         <SupportCenter
-          key={selectedTerminalId}
           mode="SUPER_ADMIN"
-          terminalId={selectedTerminalId}
+          terminalId={session.terminalId}
         />
       </div>
     </main>

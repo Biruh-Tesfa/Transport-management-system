@@ -27,6 +27,7 @@ type SupportCenterProps = {
   terminalId: string;
   actorLabel?: string;
   onThreadsChange?: (threads: SupportThreadView[]) => void;
+  lang?: "EN" | "አማ";
 };
 
 function messageTime(value: string) {
@@ -58,7 +59,7 @@ function MessageList({ messages }: { messages: SupportMessageView[] }) {
   );
 }
 
-export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsChange }: SupportCenterProps) {
+export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsChange, lang = "EN" }: SupportCenterProps) {
   useRouteCatalog();
 
   const [threads, setThreads] = useState<SupportThreadView[]>([]);
@@ -79,6 +80,35 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
   const [notice, setNotice] = useState("");
 
   const terminalLabel = catalogTerminalName(terminalId);
+
+  // Translations
+  const t = {
+    helpComplaints: lang === "አማ" ? "እርዳታ እና ቅሬቶች" : "Help & complaints",
+    terminalSupport: lang === "አማ" ? "የተርሚናል ድጋፍ" : "Terminal support",
+    closeSupport: lang === "አማ" ? "ድጋፍን ዝጋ" : "Close support",
+    terminal: lang === "አማ" ? "ተርሚናል" : "terminal",
+    yourName: lang === "አማ" ? "ስምዎ" : "Your name",
+    phoneNumber: lang === "አማ" ? "ስልክ ቁጥር" : "Phone number",
+    subject: lang === "አማ" ? "ጉዳይ" : "Subject",
+    subjectPlaceholder: lang === "አማ" ? "ቅሬት ወይም ጥያቄ" : "Complaint or question",
+    message: lang === "አማ" ? "መልእክት" : "Message",
+    sendToSuperAdmin: lang === "አማ" ? "ወደ ሱፐር አድሚን ላክ" : "Send to terminal super-admin",
+    sending: lang === "አማ" ? "በመላክ ላይ…" : "Sending…",
+    yourComplaintCode: lang === "አማ" ? "የቅሬት ኮድዎ" : "Your complaint code",
+    checkComplaint: lang === "አማ" ? "ቅሬት አረጋግግ" : "Check a complaint",
+    openComplaint: lang === "አማ" ? "ቅሬት ክፈት" : "Open complaint",
+    addMessage: lang === "አማ" ? "መልእክት ጨምር" : "Add a message",
+    send: lang === "አማ" ? "ላክ" : "Send",
+    saveCodeNotice: lang === "አማ" ? "የቅሬት ኮድዎን ያስቀምጡ — ይህንን ውይይት ለማየት ያስፈልጋል።" : "Save your complaint code — you need it to view this conversation later.",
+    passengerComplaints: lang === "አማ" ? "የተሳፋሪ ቅሬቶች" : "Passenger complaints",
+    savedToDatabase: lang === "አማ" ? "በዳታቤዝ የተቀመጠ" : "saved to the database",
+    noComplaints: lang === "አማ" ? "ለዚህ ተርሚናል የተሳፋሪ ቅሬት ገንዘብ የለም።" : "No passenger complaints for this terminal yet.",
+    replyToPassenger: lang === "አማ" ? "ለተሳፋሪው ምላኽ" : "Reply to passenger",
+    sendReply: lang === "አማ" ? "ምላኽ ላክ" : "Send reply",
+    close: lang === "አማ" ? "ዝጋ" : "Close",
+    reopen: lang === "አማ" ? "እንደገና ክፈት" : "Reopen",
+    passenger: lang === "አማ" ? "ተሳፋሪ" : "Passenger",
+  };
 
   const loadThreads = useCallback(async () => {
     if (mode !== "SUPER_ADMIN") return;
@@ -240,23 +270,23 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
     return (
       <>
         <button className="primary-small" type="button" onClick={() => setIsOpen(true)}>
-          Help &amp; complaints
+          {t.helpComplaints}
         </button>
         {isOpen ? (
-          <div className="booking-overlay" role="dialog" aria-modal="true" aria-label="Terminal support">
+          <div className="booking-overlay" role="dialog" aria-modal="true" aria-label={t.terminalSupport}>
             <button
               className="overlay-backdrop"
               type="button"
               onClick={() => setIsOpen(false)}
-              aria-label="Close support"
+              aria-label={t.closeSupport}
             />
             <aside className="booking-panel" style={{ maxWidth: 560 }}>
               <div className="panel-head" style={{ marginBottom: 16 }}>
                 <div>
                   <p className="eyebrow dark" style={{ marginBottom: 4 }}>
-                    {terminalLabel} terminal
+                    {terminalLabel} {t.terminal}
                   </p>
-                  <h2 style={{ margin: 0 }}>Help &amp; complaints</h2>
+                  <h2 style={{ margin: 0 }}>{t.helpComplaints}</h2>
                 </div>
                 <button className="close-button" type="button" onClick={() => setIsOpen(false)} aria-label="Close">
                   ×
@@ -268,7 +298,7 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
 
               <form className="form-fields" onSubmit={createComplaint}>
                 <label>
-                  <span>Your name</span>
+                  <span>{t.yourName}</span>
                   <input
                     required
                     maxLength={120}
@@ -277,7 +307,7 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
                   />
                 </label>
                 <label>
-                  <span>Phone number</span>
+                  <span>{t.phoneNumber}</span>
                   <input
                     required
                     maxLength={30}
@@ -287,17 +317,17 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
                   />
                 </label>
                 <label>
-                  <span>Subject</span>
+                  <span>{t.subject}</span>
                   <input
                     required
                     maxLength={120}
                     value={subject}
                     onChange={(event) => setSubject(event.target.value)}
-                    placeholder="Complaint or question"
+                    placeholder={t.subjectPlaceholder}
                   />
                 </label>
                 <label>
-                  <span>Message</span>
+                  <span>{t.message}</span>
                   <textarea
                     required
                     maxLength={2000}
@@ -307,13 +337,13 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
                   />
                 </label>
                 <button className="primary-button" type="submit" disabled={busy}>
-                  {busy ? "Sending…" : "Send to terminal super-admin"}
+                  {busy ? t.sending : t.sendToSuperAdmin}
                 </button>
               </form>
 
               {lookupCode ? (
                 <div style={{ marginTop: 16, padding: 12, background: "#eef4ff", borderRadius: 8 }}>
-                  Your complaint code: <strong>{lookupCode}</strong>
+                  {t.yourComplaintCode}: <strong>{lookupCode}</strong>
                 </div>
               ) : null}
 
@@ -323,7 +353,7 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
                 onSubmit={openPassengerByCode}
               >
                 <label>
-                  <span>Check a complaint</span>
+                  <span>{t.checkComplaint}</span>
                   <input
                     required
                     value={lookupCode}
@@ -332,7 +362,7 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
                   />
                 </label>
                 <button className="checkin-button" type="submit" disabled={busy}>
-                  Open complaint
+                  {t.openComplaint}
                 </button>
               </form>
 
@@ -342,7 +372,7 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
                   <MessageList messages={passengerThread.messages} />
                   <form className="form-fields" style={{ marginTop: 12 }} onSubmit={sendPassengerReply}>
                     <label>
-                      <span>Add a message</span>
+                      <span>{t.addMessage}</span>
                       <textarea
                         rows={2}
                         maxLength={2000}
@@ -351,7 +381,7 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
                       />
                     </label>
                     <button className="primary-small" type="submit" disabled={busy || !reply.trim()}>
-                      Send
+                      {t.send}
                     </button>
                   </form>
                 </section>

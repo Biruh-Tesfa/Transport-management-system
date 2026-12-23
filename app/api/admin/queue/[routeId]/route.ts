@@ -78,7 +78,9 @@ export async function PATCH(
   }
 
   const b = body as Record<string, unknown>;
+  console.log("Queue PATCH request body:", b);
   if (!b.action || !b.vehicleId || !b.actorLabel || !b.terminalId) {
+    console.error("Missing required fields:", { action: b.action, vehicleId: b.vehicleId, actorLabel: b.actorLabel, terminalId: b.terminalId });
     return NextResponse.json({ error: "action, vehicleId, actorLabel and terminalId are required." }, { status: 400 });
   }
 
