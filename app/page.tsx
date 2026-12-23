@@ -429,7 +429,7 @@ export default function Home({
   const continueToPayment = async () => {
     if (isSubmittingBooking) return;
     if (!selectedTrip) {
-      setBookingError("Select a trip first.");
+      setBookingError(lang === "EN" ? "Select a trip first." : "መጀመሪያ ጉዞ ይምረጡ።");
       return;
     }
     if (names.some((name) => !name.trim())) {
@@ -485,7 +485,7 @@ export default function Home({
         if (response.status === 409 && record?.status === "PAID") {
           clearPendingBooking();
           setPendingBooking(null);
-          setBookingError("This booking is already paid. Use the booking ID from your confirmation to view it.");
+          setBookingError(lang === "EN" ? "This booking is already paid. Use the booking ID from your confirmation to view it." : "ይህ ቦታ ማስያዣ አስቀድሞ ተከፍሏል። ለማየት የቦታ ማስያዣ ቁጥርዎን ይጠቀሙ።");
           return;
         }
         const message =
@@ -585,7 +585,7 @@ export default function Home({
             clearPendingBooking();
             setPendingBooking(null);
             setTransactionRef("");
-            setBookingError(record.error ?? "Please start a new booking.");
+            setBookingError(record.error ?? (lang === "EN" ? "Please start a new booking." : "አዲስ ቦታ ማስያዝ ይጀምሩ።"));
             setPaymentStep("idle");
             return;
           }
@@ -634,7 +634,7 @@ export default function Home({
       // Keep the passenger on the verification card so the failure reason is
       // visible and they can correct the reference and retry.
       setPaymentStep("verified");
-      setVerifyError(error instanceof Error ? error.message : "Verification failed. Please try again.");
+      setVerifyError(error instanceof Error ? error.message : (lang === "EN" ? "Verification failed. Please try again." : "ማረጋገጥ አልተሳካም። እንደገና ይሞክሩ።"));
     }
   };
 
@@ -992,15 +992,13 @@ export default function Home({
                       (item) => item.tripId === pending.tripId
                     );
                     if (!trip) {
-                      setBookingError(
-                        "This pending trip is not currently loaded. Change the travel day or filter and try again."
-                      );
+                      setBookingError(lang === "EN" ? "This pending trip is not currently loaded. Change the travel day or filter and try again." : "ይህ በመጠባበቅ ላይ ያለ ጉዞ አሁን አልተጫነም። የጉዞ ቀን ወይም ማጣሪያ ይቀይሩ እና እንደገና ይሞክሩ።");
                       return;
                     }
                     if (trip.status === "CANCELLED" || trip.status === "DEPARTED") {
                       clearPendingBooking();
                       setPendingBooking(null);
-                      setBookingError("This pending trip is no longer available.");
+                      setBookingError(lang === "EN" ? "This pending trip is no longer available." : "ይህ በመጠባበቅ ላይ ያለ ጉዞ አሁን አይገኝም።");
                       return;
                     }
                     if (isPendingCheckoutStale(pending)) {
@@ -1057,7 +1055,7 @@ export default function Home({
               </span>
               <div>
                 <strong>
-                  {lang === "EN" ? "Pay with Telebirr or CBE" : "በቴሌቢር ወይም CBE ይክፈሉ"}
+                  {lang === "EN" ? "Pay with Telebirr or CBE" : "በቴሌቢር ወይም የኢትዮጵያ ባንክ ይክፈሉ"}
                 </strong>
                 <p>
                   {lang === "EN"
@@ -1328,7 +1326,7 @@ export default function Home({
                           <div className="verify-field">
                             <label>
                               <span>
-                                {lang === "EN" ? "Transaction Reference ID" : "ትርክዛች መተግበሪያ ID"}
+                                {lang === "EN" ? "Transaction Reference ID" : "የትርክዛች መለያ ቁጥር"}
                               </span>
                             </label>
                             <input
