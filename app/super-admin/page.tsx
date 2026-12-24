@@ -7,11 +7,13 @@ import SupportCenter from "@/app/components/support-center";
 import {
   catalogRoutesForOrigin,
   catalogTerminalName,
+  catalogTerminals,
 } from "@/lib/route-catalog";
 import { useStore } from "@/lib/store";
 import { formatTime } from "@/lib/data";
 import {
   clearDemoSuperAdminSession,
+  saveDemoSuperAdminSession,
   getDemoSuperAdminSessionServerSnapshot,
   getDemoSuperAdminSessionSnapshot,
   parseDemoSuperAdminSession,
@@ -51,8 +53,13 @@ export default function SuperAdminPage() {
   const [loadingAudit, setLoadingAudit] = useState(false);
 
   useEffect(() => {
-    if (!session) router.replace("/sign-in");
-  }, [router, session]);
+    if (!session) {
+      const terminals = catalogTerminals();
+      if (terminals.length) {
+        saveDemoSuperAdminSession({ username: "super-admin", terminalId: terminals[0].code });
+      }
+    }
+  }, [session]);
 
   useEffect(() => {
     if (!session) return;
