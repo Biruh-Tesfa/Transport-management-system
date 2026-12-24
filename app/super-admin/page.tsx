@@ -49,6 +49,8 @@ export default function SuperAdminPage() {
   const { supportThreads } = useStore();
 
   const [apiAudit, setApiAudit] = useState<AuditEntry[]>([]);
+  const [showAllAudit, setShowAllAudit] = useState(false);
+  const visibleAudit = showAllAudit ? apiAudit : apiAudit.slice(0, 5);
   const [auditError, setAuditError] = useState("");
   const [loadingAudit, setLoadingAudit] = useState(false);
 
@@ -182,39 +184,42 @@ export default function SuperAdminPage() {
           </div>
         </section>
 
-        <section className="panel" style={{ marginTop: 16 }}>
-          <div className="panel-head-row">
-            <h2>{terminalName} admin activity</h2>
-            <span className="status-pill">{todayActions.length} today · {yesterdayActions.length} yesterday</span>
-          </div>
-          {auditError ? (
-            <p className="empty-state" role="alert">{auditError}</p>
-          ) : loadingAudit ? (
-            <p className="empty-state" role="status">Loading activity...</p>
-          ) : apiAudit.length ? (
-            <div className="audit-list">
-              {apiAudit.map((entry) => (
-                <div className="audit-row" key={entry.audit_id}>
-                  <i />
-                  <div>
-                    <strong style={{ fontSize: 12 }}>{entry.action}</strong>
-                    <span style={{ fontSize: 10, color: "#9299a7" }}>
-                      {auditDayLabel(entry)} · {formatTimeFromIso(entry.created_at)} ·{" "}
-                      {entry.entity ?? "—"} · {entry.actor_label}
-                    </span>
-                  </div>
-                </div>
-              ))}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginTop: 16 }}>
+          <section className="panel">
+            <div className="panel-head-row">
+              <h2>{terminalName} admin activity</h2>
+              <span className="status-pill">{todayActions.length} today · {yesterdayActions.length} yesterday</span>
             </div>
-          ) : (
-            <p className="empty-state">No recorded actions for this terminal today or yesterday.</p>
-          )}
-        </section>
-
-        <SupportCenter
-          mode="SUPER_ADMIN"
-          terminalId={session.terminalId}
-        />
+            {auditError ? (
+              <p className="empty-state" role="alert">{auditError}</p>
+            ) : loadingAudit ? (
+              <p className="empty-state" role="status">Loading activity...</p>
+            ) : apiAudit.length ? (
+              <div className="audit-list">
+                {visibleAudit.map((entry) => (
+                  <div className="audit-row" key={entry.audit_id}>
+                    <i />
+                    <div>
+                      <strong style={{ fontSize: 12 }}>{entry.action}</strong>
+                      <span style={{ fontSize: 10, color: "#9299a7" }}>
+                        {auditDayLabel(entry)} · {formatTimeFromIso(entry.created_at)} ·{" "}
+                        {entry.entity ?? "—"} · {entry.actor_label}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="empty-state">No recorded actions for this terminal today or yesterday.</p>
+            )}
+            {apiAudit.length > 5 && (
+              <button className="primary-small" onClick={() => setShowAllAudit((v) => !v)}>
+                {showAllAudit ? "Show less" : "View all"}
+              </button>
+            )}
+          </section>
+          <SupportCenter mode="SUPER_ADMIN" terminalId={session.terminalId} />
+        </div>
       </div>
     </main>
   );

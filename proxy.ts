@@ -33,13 +33,7 @@ export default function proxy(request: NextRequest) {
     }
   }
 
-  // redirect signed-in staff away from home to their dashboard
-  if (pathname === "/" && session) {
-    if (session.role === "super_admin") return NextResponse.redirect(new URL("/super-admin", request.url));
-    if (session.role === "admin") return NextResponse.redirect(new URL("/admin", request.url));
-    if (session.role === "driver") return NextResponse.redirect(new URL("/driver-page", request.url));
-  }
-
+  // no auto-redirect on "/" so staff can view passenger page
   return NextResponse.next();
 }
 

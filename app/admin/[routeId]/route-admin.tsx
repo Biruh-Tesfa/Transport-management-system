@@ -193,6 +193,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
   const [flash, setFlash] = useState("");
   const [flashError, setFlashError] = useState("");
   const [processingVehicleId, setProcessingVehicleId] = useState<string | null>(null);
+  const [showAllQueue, setShowAllQueue] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [assignVehicleId, setAssignVehicleId] = useState("");
   const [assignFare, setAssignFare] = useState("");
@@ -512,7 +513,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
           <nav className="primary-nav" aria-label="Main navigation">
             <Link className="nav-link" href="/passanger">Passenger view</Link>
             {superAdminAccess ? (
-              <Link className="nav-link active" href="/super-admin">Super Admin</Link>
+              <Link className="nav-link active" href="/super-admin">← Back to Super Admin</Link>
             ) : (
               <Link className="nav-link active" href="/admin">My dashboard</Link>
             )}
@@ -718,7 +719,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
               </p>
               {queuedVehicles.length === 0
                 ? <p style={{ fontSize:12,color:"#a33e3e" }}>No vehicles are waiting in this route queue.</p>
-                : queuedVehicles.slice(0, 6).map((v, idx) => (
+                : (showAllQueue ? queuedVehicles : queuedVehicles.slice(0, 6)).map((v, idx) => (
                     <div className="queue-item" key={v.vehicleId}>
                       <span className="queue-number">{idx + 1}</span>
                       <div>
@@ -764,7 +765,11 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                     </div>
                   ))
               }
-              {queuedVehicles.length > 6 && <p style={{ fontSize:11,color:"#6b7280",marginTop:6 }}>+{queuedVehicles.length-6} more in queue</p>}
+              {queuedVehicles.length > 6 && (
+                <button className="primary-small" onClick={() => setShowAllQueue((v) => !v)}>
+                  {showAllQueue ? "Show less" : `View all (${queuedVehicles.length})`}
+                </button>
+              )}
               {offQueueVehicles.length ? (
                 <div style={{ marginTop: 16, paddingTop: 12, borderTop: "1px solid #e6e9ef" }}>
                   <strong style={{ display: "block", fontSize: 12, marginBottom: 8 }}>Agreed drivers not in queue</strong>
