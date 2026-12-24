@@ -2,15 +2,19 @@
 
 import { useEffect, useState } from "react";
 import RouteAdminClient from "@/app/admin/[routeId]/route-admin";
-import { catalogRoutes, useRouteCatalog } from "@/lib/route-catalog";
+import { catalogGetRouteBetween, useRouteCatalog } from "@/lib/route-catalog";
 
 export default function AdminHomeClient() {
   useRouteCatalog();
   const [routeId, setRouteId] = useState<string | null>(null);
 
   useEffect(() => {
-    const routes = catalogRoutes();
-    if (routes.length) setRouteId(routes[0].routeId);
+    fetch("/api/auth/me").then((r) => r.json()).then((d) => {
+      if (d?.user) {
+        const route = catalogGetRouteBetween(d.user.from_location, d.user.to_location);
+        if (route) setRouteId(route.routeId);
+      }
+    }).catch(() => {});
   }, []);
 
   if (!routeId) return null;

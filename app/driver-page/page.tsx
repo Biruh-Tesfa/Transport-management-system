@@ -107,9 +107,12 @@ export default function DriverManifestPage() {
   // Auto-create a demo session for Clerk-authenticated drivers if none exists
   useEffect(() => {
     if (!snapshot) {
-      const fallback = JSON.stringify({ username: "driver", plateNumber: "AA-1-00000" });
-      sessionStorage.setItem(DRIVER_SESSION_KEY, fallback);
-      window.dispatchEvent(new Event("storage"));
+      fetch("/api/auth/me").then((r) => r.json()).then((d) => {
+        if (d?.user?.plate_number) {
+          sessionStorage.setItem(DRIVER_SESSION_KEY, JSON.stringify({ username: d.user.full_name || "driver", plateNumber: d.user.plate_number }));
+          window.dispatchEvent(new Event("storage"));
+        }
+      }).catch(() => {});
     }
   }, [snapshot]);
 

@@ -54,10 +54,11 @@ export default function SuperAdminPage() {
 
   useEffect(() => {
     if (!session) {
-      const terminals = catalogTerminals();
-      if (terminals.length) {
-        saveDemoSuperAdminSession({ username: "super-admin", terminalId: terminals[0].code });
-      }
+      fetch("/api/auth/me").then((r) => r.json()).then((d) => {
+        if (d?.user?.terminal) {
+          saveDemoSuperAdminSession({ username: d.user.full_name || "super-admin", terminalId: d.user.terminal });
+        }
+      }).catch(() => {});
     }
   }, [session]);
 
