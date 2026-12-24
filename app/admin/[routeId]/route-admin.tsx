@@ -750,17 +750,17 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                             setProcessingVehicleId(null);
                           }
                         }}>{processingVehicleId === v.vehicleId ? "…" : "↓"}</button>
-                        <button className="icon-small" title="Maintenance hold" disabled={processingVehicleId === v.vehicleId} onClick={async () => {
+                        <button className="icon-small" title="Remove from queue" disabled={processingVehicleId === v.vehicleId} onClick={async () => {
                           setProcessingVehicleId(v.vehicleId);
                           try {
-                            await apiRequest(`/api/admin/queue/${encodeURIComponent(routeId)}`, "PATCH", { action:"SET_MAINTENANCE", vehicleId:v.vehicleId, terminalId:route.originTerminalId, actorLabel:actorName });
+                            await apiRequest(`/api/admin/vehicles/${encodeURIComponent(v.vehicleId)}/queue/remove`, "POST", { routeId, terminalId: route.originTerminalId, actorLabel: actorName });
                             await reloadAdminData();
                           } catch (error) {
-                            showErr(error instanceof Error ? error.message : "Could not set maintenance.");
+                            showErr(error instanceof Error ? error.message : "Could not remove vehicle.");
                           } finally {
                             setProcessingVehicleId(null);
                           }
-                        }} style={{ color: "#a33e3e" }}>{processingVehicleId === v.vehicleId ? "…" : "⚠"}</button>
+                        }} style={{ color: "#a33e3e" }}>{processingVehicleId === v.vehicleId ? "…" : "✕"}</button>
                       </div>
                     </div>
                   ))
