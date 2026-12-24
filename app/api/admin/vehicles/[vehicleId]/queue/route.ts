@@ -49,7 +49,7 @@ export async function POST(
     // Auto-register driver row (prototype: plaintext password = plate number)
     await client.query(
       `INSERT INTO drivers (full_name, email, password, plate_number)
-       SELECT COALESCE(driver_name, 'Driver'), COALESCE(driver_name, 'driver') || '@demo.local', plate_number, plate_number
+       SELECT COALESCE(driver_name, 'Driver'), plate_number || '@demo.local', plate_number, plate_number
        FROM vehicles WHERE vehicle_id = $1
        ON CONFLICT (email) DO NOTHING`,
       [vehicleId]
