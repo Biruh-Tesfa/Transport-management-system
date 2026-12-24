@@ -184,7 +184,7 @@ export default function SuperAdminPage() {
           </div>
         </section>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginTop: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginTop: 16, alignItems: "start" }}>
           <section className="panel">
             <div className="panel-head-row">
               <h2>{terminalName} admin activity</h2>

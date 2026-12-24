@@ -17,11 +17,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ veh
   try {
     await client.query("BEGIN");
     await client.query(
-      `UPDATE vehicle_queue SET status = 'OFF_QUEUE', queue_position = NULL, updated_at = NOW()
-       WHERE route_id = $1 AND vehicle_id = $2`,
+      `DELETE FROM vehicle_queue WHERE route_id = $1 AND vehicle_id = $2`,
       [resolvedRouteId, vehicleId]
     );
-    await writeAudit({ client, terminalId: resolvedTerminalId!, actorLabel: String(b.actorLabel), action: "REMOVE_FROM_QUEUE", entity: "vehicle_queue", entityId: vehicleId, routeId: resolvedRouteId! });
+    await writeAudit({ client, terminalId: resolvedTerminalId!, actorLabel: String(b.actorLabel), action: "DELETE_FROM_QUEUE", entity: "vehicle_queue", entityId: vehicleId, routeId: resolvedRouteId! });
     await client.query("COMMIT");
     return NextResponse.json({ ok: true });
   } catch (e) {
