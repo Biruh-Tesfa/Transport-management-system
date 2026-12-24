@@ -22,8 +22,8 @@ export async function POST(request: Request) {
     query = `SELECT id FROM drivers WHERE plate_number = $1 AND is_active = true`;
     params.push(plate_number);
   } else if (role === "admin") {
-    query = `SELECT id FROM admins WHERE email = $1 AND password = $2 AND is_active = true AND from_location = $3 AND to_location = $4`;
-    params.push(email, password, from_location, to_location);
+    query = `SELECT id FROM admins WHERE email = $1 AND password = $2 AND is_active = true`;
+    params.push(email, password);
   } else {
     query = `SELECT id FROM super_admins WHERE email = $1 AND password = $2 AND is_active = true AND terminal = $3`;
     params.push(email, password, terminal);
