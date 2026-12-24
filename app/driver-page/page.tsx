@@ -184,19 +184,7 @@ export default function DriverManifestPage() {
     }
   };
 
-  if (!session) {
-    return (
-      <main className="auth-screen">
-        <section className="auth-message demo-login-card">
-          <h1>Driver sign-in required</h1>
-          <p>Sign in before opening a driver manifest.</p>
-          <Link className="primary-button" href="/driver">
-            Go to driver sign in
-          </Link>
-        </section>
-      </main>
-    );
-  }
+  if (!session) return null;
 
   const trips = manifest?.trips ?? [];
 

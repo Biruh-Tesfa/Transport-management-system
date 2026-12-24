@@ -101,9 +101,7 @@ export default function SuperAdminPage() {
     [supportThreads, session?.terminalId]
   );
 
-  if (!session) {
-    return <main className="auth-screen"><p role="status">Checking demo super-admin session...</p></main>;
-  }
+  if (!session) return null;
 
   const terminalName = catalogTerminalName(session.terminalId);
   const terminalRoutes = catalogRoutesForOrigin(session.terminalId);
