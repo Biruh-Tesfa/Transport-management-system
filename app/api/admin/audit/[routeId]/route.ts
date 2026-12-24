@@ -23,10 +23,10 @@ export async function GET(
   const result = await db.query(
     `SELECT audit_id, actor_label, action, entity, entity_id, reason, created_at
      FROM audit_logs
-     WHERE terminal_id = $1
+     WHERE route_id = $1
      ORDER BY created_at DESC
      LIMIT 50`,
-    [route.rows[0].origin_terminal_id]
+    [resolvedRouteId]
   );
   return NextResponse.json({ audit: result.rows });
 }
