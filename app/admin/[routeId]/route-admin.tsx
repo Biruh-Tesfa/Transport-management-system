@@ -5,14 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type AdminTrip, type AdminVehicle } from "@/lib/store";
 import { formatTime, type VehicleType } from "@/lib/data";
-import { catalogGetRoute, catalogTerminalName, useRouteCatalog } from "@/lib/route-catalog";
+import { catalogGetRoute, catalogGetRouteBetween, catalogTerminalName, useRouteCatalog } from "@/lib/route-catalog";
 import type { TripStatus } from "@/lib/data";
 import DemoLogoutButton from "@/app/components/demo-logout-button";
-import { useDemoAdminSession } from "@/app/components/use-demo-admin-session";
-import {
-  clearDemoSuperAdminSession,
-  useDemoSuperAdminSession,
-} from "@/lib/super-admin-session";
+import { signOutStaff, useStaffSession } from "@/lib/use-staff-session";
 
 type ApiTrip = AdminTrip & { travelDay: "today" | "tomorrow" };
 
@@ -179,14 +175,15 @@ type ModalKind =
   | null;
 
 export default function RouteAdminClient({ routeId }: { routeId: string }) {
-  useRouteCatalog();
+  const catalog = useRouteCatalog();
   const route = catalogGetRoute(routeId);
   const router = useRouter();
 
-  const adminSession = useDemoAdminSession();
-  const superAdminSession = useDemoSuperAdminSession();
-  const adminAccess = adminSession?.routeId === routeId;
-  const superAdminAccess = false;
+  const staff = useStaffSession();
+  const ownRouteId = staff.status === "admin" ? catalogGetRouteBetween(staff.from, staff.to)?.routeId : undefined;
+  // Admins open their own route. Super-admins open any route from their terminal.
+  const adminAccess = ownRouteId === routeId;
+  const superAdminAccess = staff.status === "super_admin" && route?.originTerminalId === staff.terminal;
   const [activeTab, setActiveTab] = useState<"today" | "tomorrow">("today");
   const [modal, setModal] = useState<ModalKind>(null);
   const [flash, setFlash] = useState("");
@@ -243,15 +240,13 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
   }, [routeId, route?.corridorId]);
 
   useEffect(() => {
-    if (adminAccess || superAdminAccess) return;
-    if (superAdminSession) {
-      router.replace("/super-admin");
-    } else if (!adminSession) {
-      router.replace("/sign-in");
-    } else {
-      router.replace(`/admin/${adminSession.routeId}`);
-    }
-  }, [adminAccess, adminSession, routeId, router, superAdminAccess, superAdminSession]);
+    if (staff.status === "loading" || adminAccess || superAdminAccess) return;
+    if (staff.status === "none") router.replace("/sign-in");
+    // Wait for the database catalog before deciding a route is not allowed.
+    else if (!catalog.loaded) return;
+    else if (staff.status === "super_admin") router.replace("/super-admin");
+    else if (ownRouteId) router.replace("/admin");
+  }, [adminAccess, catalog.loaded, ownRouteId, router, staff.status, superAdminAccess]);
 
   if (!route) {
     return (
@@ -268,9 +263,8 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
     return <main className="auth-screen"><p role="status">Loading terminal dashboard...</p></main>;
   }
 
-  const actorName = superAdminAccess
-    ? superAdminSession?.username ?? "Terminal super-admin"
-    : adminSession?.username ?? "Terminal admin";
+  const actorName =
+    staff.status === "admin" || staff.status === "super_admin" ? staff.name : "Terminal staff";
   const showOk  = (m: string) => { setFlash(m);      setTimeout(() => setFlash(""),      4000); };
   const showErr = (m: string) => { setFlashError(m); setTimeout(() => setFlashError(""), 6000); };
 
@@ -518,8 +512,8 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
               <button
                 className="logout-button"
                 type="button"
-                onClick={() => {
-                  clearDemoSuperAdminSession();
+                onClick={async () => {
+                  await signOutStaff();
                   router.replace("/sign-in");
                 }}
               >

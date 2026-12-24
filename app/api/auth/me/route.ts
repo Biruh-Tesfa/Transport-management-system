@@ -12,5 +12,5 @@ export async function GET() {
   const table = session.role === "driver" ? "drivers" : session.role === "admin" ? "admins" : "super_admins";
   const result = await pool.query(`SELECT * FROM ${table} WHERE id = $1`, [session.id]);
   if (result.rowCount === 0) return NextResponse.json({ error: "not found" }, { status: 404 });
-  return NextResponse.json({ role: session.role, user: result.rows[0] });
+  return NextResponse.json({ role: session.role, user: { ...result.rows[0], password: undefined } });
 }

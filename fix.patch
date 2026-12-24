@@ -1,0 +1,329 @@
+diff --git a/app/admin/[routeId]/route-admin.tsx b/app/admin/[routeId]/route-admin.tsx
+index 91952d5..a7f46c0 100644
+--- a/app/admin/[routeId]/route-admin.tsx
++++ b/app/admin/[routeId]/route-admin.tsx
+@@ -5,14 +5,10 @@ import Link from "next/link";
+ import { useRouter } from "next/navigation";
+ import { type AdminTrip, type AdminVehicle } from "@/lib/store";
+ import { formatTime, type VehicleType } from "@/lib/data";
+-import { catalogGetRoute, catalogTerminalName, useRouteCatalog } from "@/lib/route-catalog";
++import { catalogGetRoute, catalogGetRouteBetween, catalogTerminalName, useRouteCatalog } from "@/lib/route-catalog";
+ import type { TripStatus } from "@/lib/data";
+ import DemoLogoutButton from "@/app/components/demo-logout-button";
+-import { useDemoAdminSession } from "@/app/components/use-demo-admin-session";
+-import {
+-  clearDemoSuperAdminSession,
+-  useDemoSuperAdminSession,
+-} from "@/lib/super-admin-session";
++import { signOutStaff, useStaffSession } from "@/lib/use-staff-session";
+ 
+ type ApiTrip = AdminTrip & { travelDay: "today" | "tomorrow" };
+ 
+@@ -179,14 +175,15 @@ type ModalKind =
+   | null;
+ 
+ export default function RouteAdminClient({ routeId }: { routeId: string }) {
+-  useRouteCatalog();
++  const catalog = useRouteCatalog();
+   const route = catalogGetRoute(routeId);
+   const router = useRouter();
+ 
+-  const adminSession = useDemoAdminSession();
+-  const superAdminSession = useDemoSuperAdminSession();
+-  const adminAccess = adminSession?.routeId === routeId;
+-  const superAdminAccess = false;
++  const staff = useStaffSession();
++  const ownRouteId = staff.status === "admin" ? catalogGetRouteBetween(staff.from, staff.to)?.routeId : undefined;
++  // Admins open their own route. Super-admins open any route from their terminal.
++  const adminAccess = ownRouteId === routeId;
++  const superAdminAccess = staff.status === "super_admin" && route?.originTerminalId === staff.terminal;
+   const [activeTab, setActiveTab] = useState<"today" | "tomorrow">("today");
+   const [modal, setModal] = useState<ModalKind>(null);
+   const [flash, setFlash] = useState("");
+@@ -243,15 +240,13 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
+   }, [routeId, route?.corridorId]);
+ 
+   useEffect(() => {
+-    if (adminAccess || superAdminAccess) return;
+-    if (superAdminSession) {
+-      router.replace("/super-admin");
+-    } else if (!adminSession) {
+-      router.replace("/sign-in");
+-    } else {
+-      router.replace(`/admin/${adminSession.routeId}`);
+-    }
+-  }, [adminAccess, adminSession, routeId, router, superAdminAccess, superAdminSession]);
++    if (staff.status === "loading" || adminAccess || superAdminAccess) return;
++    if (staff.status === "none") router.replace("/sign-in");
++    // Wait for the database catalog before deciding a route is not allowed.
++    else if (!catalog.loaded) return;
++    else if (staff.status === "super_admin") router.replace("/super-admin");
++    else if (ownRouteId) router.replace("/admin");
++  }, [adminAccess, catalog.loaded, ownRouteId, router, staff.status, superAdminAccess]);
+ 
+   if (!route) {
+     return (
+@@ -268,9 +263,8 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
+     return <main className="auth-screen"><p role="status">Loading terminal dashboard...</p></main>;
+   }
+ 
+-  const actorName = superAdminAccess
+-    ? superAdminSession?.username ?? "Terminal super-admin"
+-    : adminSession?.username ?? "Terminal admin";
++  const actorName =
++    staff.status === "admin" || staff.status === "super_admin" ? staff.name : "Terminal staff";
+   const showOk  = (m: string) => { setFlash(m);      setTimeout(() => setFlash(""),      4000); };
+   const showErr = (m: string) => { setFlashError(m); setTimeout(() => setFlashError(""), 6000); };
+ 
+@@ -518,8 +512,8 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
+               <button
+                 className="logout-button"
+                 type="button"
+-                onClick={() => {
+-                  clearDemoSuperAdminSession();
++                onClick={async () => {
++                  await signOutStaff();
+                   router.replace("/sign-in");
+                 }}
+               >
+diff --git a/app/admin/admin-home.tsx b/app/admin/admin-home.tsx
+index f85ef65..2511d07 100644
+--- a/app/admin/admin-home.tsx
++++ b/app/admin/admin-home.tsx
+@@ -1,25 +1,31 @@
+ "use client";
+ 
+-import { useEffect, useState } from "react";
++import { useEffect } from "react";
+ import { useRouter } from "next/navigation";
+ import RouteAdminClient from "@/app/admin/[routeId]/route-admin";
+ import { catalogGetRouteBetween, useRouteCatalog } from "@/lib/route-catalog";
++import { useStaffSession } from "@/lib/use-staff-session";
+ 
+ export default function AdminHomeClient() {
+-  useRouteCatalog();
++  const catalog = useRouteCatalog();
+   const router = useRouter();
+-  const [routeId, setRouteId] = useState<string | null>(null);
++  const staff = useStaffSession();
+ 
+   useEffect(() => {
+-    fetch("/api/auth/me").then((r) => r.json()).then((d) => {
+-      if (d?.role === "super_admin") { router.replace("/super-admin"); return; }
+-      if (d?.user) {
+-        const route = catalogGetRouteBetween(d.user.from_location, d.user.to_location);
+-        if (route) setRouteId(route.routeId);
+-      }
+-    }).catch(() => {});
+-  }, []);
++    if (staff.status === "super_admin") router.replace("/super-admin");
++    if (staff.status === "none") router.replace("/sign-in");
++  }, [router, staff.status]);
+ 
+-  if (!routeId) return null;
+-  return <RouteAdminClient routeId={routeId} />;
+-}
+\ No newline at end of file
++  const route = staff.status === "admin" ? catalogGetRouteBetween(staff.from, staff.to) : undefined;
++  if (route) return <RouteAdminClient routeId={route.routeId} />;
++
++  return (
++    <main className="auth-screen">
++      <p role="status">
++        {staff.status === "admin" && catalog.loaded
++          ? `No route exists from ${staff.from} to ${staff.to}. Check your row in the admins table.`
++          : "Loading your dashboard..."}
++      </p>
++    </main>
++  );
++}
+diff --git a/app/api/admin/vehicles/[vehicleId]/queue/route.ts b/app/api/admin/vehicles/[vehicleId]/queue/route.ts
+index e2d05a5..30ceb58 100644
+--- a/app/api/admin/vehicles/[vehicleId]/queue/route.ts
++++ b/app/api/admin/vehicles/[vehicleId]/queue/route.ts
+@@ -46,12 +46,12 @@ export async function POST(
+       action: "ADD_TO_QUEUE", entity: "vehicle_queue", entityId: vehicleId, routeId: resolvedRouteId,
+       after: { queuePosition: nextPos },
+     });
+-    // Auto-register driver row (prototype: plaintext password = plate number)
++    // Auto-register driver row (signs in with plate number only)
+     await client.query(
+-      `INSERT INTO drivers (full_name, email, password, plate_number)
+-       SELECT COALESCE(driver_name, 'Driver'), plate_number || '@demo.local', plate_number, plate_number
++      `INSERT INTO drivers (full_name, plate_number)
++       SELECT COALESCE(driver_name, 'Driver'), UPPER(plate_number)
+        FROM vehicles WHERE vehicle_id = $1
+-       ON CONFLICT (email) DO NOTHING`,
++       ON CONFLICT (plate_number) DO NOTHING`,
+       [vehicleId]
+     );
+     await client.query("COMMIT");
+diff --git a/app/api/auth/me/route.ts b/app/api/auth/me/route.ts
+index 73721a3..ed04e03 100644
+--- a/app/api/auth/me/route.ts
++++ b/app/api/auth/me/route.ts
+@@ -12,5 +12,5 @@ export async function GET() {
+   const table = session.role === "driver" ? "drivers" : session.role === "admin" ? "admins" : "super_admins";
+   const result = await pool.query(`SELECT * FROM ${table} WHERE id = $1`, [session.id]);
+   if (result.rowCount === 0) return NextResponse.json({ error: "not found" }, { status: 404 });
+-  return NextResponse.json({ role: session.role, user: result.rows[0] });
++  return NextResponse.json({ role: session.role, user: { ...result.rows[0], password: undefined } });
+ }
+\ No newline at end of file
+diff --git a/app/components/demo-logout-button.tsx b/app/components/demo-logout-button.tsx
+index 9d8e392..138429d 100644
+--- a/app/components/demo-logout-button.tsx
++++ b/app/components/demo-logout-button.tsx
+@@ -1,7 +1,7 @@
+ "use client";
+ 
+ import { useRouter } from "next/navigation";
+-import { clearDemoAdminSession } from "@/lib/admin-session";
++import { signOutStaff } from "@/lib/use-staff-session";
+ 
+ export default function DemoLogoutButton() {
+   const router = useRouter();
+@@ -10,8 +10,8 @@ export default function DemoLogoutButton() {
+     <button
+       className="logout-button"
+       type="button"
+-      onClick={() => {
+-        clearDemoAdminSession();
++      onClick={async () => {
++        await signOutStaff();
+         router.replace("/sign-in");
+       }}
+     >
+diff --git a/app/super-admin/page.tsx b/app/super-admin/page.tsx
+index bceb8db..361d67e 100644
+--- a/app/super-admin/page.tsx
++++ b/app/super-admin/page.tsx
+@@ -7,13 +7,12 @@ import SupportCenter from "@/app/components/support-center";
+ import {
+   catalogRoutesForOrigin,
+   catalogTerminalName,
+-  catalogTerminals,
++  useRouteCatalog,
+ } from "@/lib/route-catalog";
++import { signOutStaff, useStaffSession } from "@/lib/use-staff-session";
+ import { useStore } from "@/lib/store";
+ import { formatTime } from "@/lib/data";
+ import {
+-  clearDemoSuperAdminSession,
+-  saveDemoSuperAdminSession,
+   getDemoSuperAdminSessionServerSnapshot,
+   getDemoSuperAdminSessionSnapshot,
+   parseDemoSuperAdminSession,
+@@ -54,15 +53,11 @@ export default function SuperAdminPage() {
+   const [auditError, setAuditError] = useState("");
+   const [loadingAudit, setLoadingAudit] = useState(false);
+ 
++  useRouteCatalog();
++  const staff = useStaffSession();
+   useEffect(() => {
+-    if (!session) {
+-      fetch("/api/auth/me").then((r) => r.json()).then((d) => {
+-        if (d?.user?.terminal) {
+-          saveDemoSuperAdminSession({ username: d.user.full_name || "super-admin", terminalId: d.user.terminal });
+-        }
+-      }).catch(() => {});
+-    }
+-  }, [session]);
++    if (staff.status === "none" || staff.status === "admin") router.replace("/sign-in");
++  }, [router, staff.status]);
+ 
+   useEffect(() => {
+     if (!session) return;
+@@ -126,8 +121,8 @@ export default function SuperAdminPage() {
+             <button
+               className="logout-button"
+               type="button"
+-              onClick={() => {
+-                clearDemoSuperAdminSession();
++              onClick={async () => {
++                await signOutStaff();
+                 router.replace("/sign-in");
+               }}
+             >
+diff --git a/database/staff_auth.sql b/database/staff_auth.sql
+index 0decfb7..7699973 100644
+--- a/database/staff_auth.sql
++++ b/database/staff_auth.sql
+@@ -2,9 +2,7 @@
+ CREATE TABLE IF NOT EXISTS drivers (
+   id SERIAL PRIMARY KEY,
+   full_name TEXT NOT NULL,
+-  email TEXT UNIQUE NOT NULL,
+-  password TEXT NOT NULL,
+-  plate_number TEXT NOT NULL,
++  plate_number TEXT NOT NULL UNIQUE,
+   is_active BOOLEAN DEFAULT true,
+   created_at TIMESTAMPTZ DEFAULT now()
+ );
+diff --git a/lib/use-staff-session.ts b/lib/use-staff-session.ts
+new file mode 100644
+index 0000000..5f4ce77
+--- /dev/null
++++ b/lib/use-staff-session.ts
+@@ -0,0 +1,61 @@
++"use client";
++
++import { useEffect, useState } from "react";
++import { clearDemoAdminSession, createDemoAdminSession, saveDemoAdminSession } from "@/lib/admin-session";
++import { clearDemoSuperAdminSession, saveDemoSuperAdminSession } from "@/lib/super-admin-session";
++
++export type StaffSession =
++  | { status: "loading" }
++  | { status: "none" }
++  | { status: "admin"; name: string; from: string; to: string }
++  | { status: "super_admin"; name: string; terminal: string };
++
++/**
++ * The signed-in staff member, read from the server cookie set by /api/auth/signin.
++ * The older browser-only sessions are kept in step, because the site header
++ * still reads them.
++ */
++export function useStaffSession(): StaffSession {
++  const [session, setSession] = useState<StaffSession>({ status: "loading" });
++
++  useEffect(() => {
++    let active = true;
++    fetch("/api/auth/me", { cache: "no-store" })
++      .then((response) => (response.ok ? response.json() : null))
++      .then((data) => {
++        if (!active) return;
++        const user = data?.user;
++        if (data?.role === "admin" && user) {
++          const name = user.full_name || "Terminal admin";
++          clearDemoSuperAdminSession();
++          const demo = createDemoAdminSession(name, user.from_location, user.to_location);
++          if (demo) saveDemoAdminSession(demo);
++          setSession({ status: "admin", name, from: user.from_location, to: user.to_location });
++        } else if (data?.role === "super_admin" && user) {
++          const name = user.full_name || "Super admin";
++          clearDemoAdminSession();
++          saveDemoSuperAdminSession({ username: name, terminalId: user.terminal });
++          setSession({ status: "super_admin", name, terminal: user.terminal });
++        } else {
++          setSession({ status: "none" });
++        }
++      })
++      .catch(() => {
++        if (active) setSession({ status: "none" });
++      });
++    return () => {
++      active = false;
++      // Pages stay mounted while hidden; never act on the previous account.
++      setSession({ status: "loading" });
++    };
++  }, []);
++
++  return session;
++}
++
++/** Ends the server session as well as the browser one. */
++export async function signOutStaff() {
++  await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
++  clearDemoAdminSession();
++  clearDemoSuperAdminSession();
++}

@@ -2,9 +2,7 @@
 CREATE TABLE IF NOT EXISTS drivers (
   id SERIAL PRIMARY KEY,
   full_name TEXT NOT NULL,
-  email TEXT UNIQUE NOT NULL,
-  password TEXT NOT NULL,
-  plate_number TEXT NOT NULL,
+  plate_number TEXT NOT NULL UNIQUE,
   is_active BOOLEAN DEFAULT true,
   created_at TIMESTAMPTZ DEFAULT now()
 );

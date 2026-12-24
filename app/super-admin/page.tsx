@@ -7,13 +7,12 @@ import SupportCenter from "@/app/components/support-center";
 import {
   catalogRoutesForOrigin,
   catalogTerminalName,
-  catalogTerminals,
+  useRouteCatalog,
 } from "@/lib/route-catalog";
+import { signOutStaff, useStaffSession } from "@/lib/use-staff-session";
 import { useStore } from "@/lib/store";
 import { formatTime } from "@/lib/data";
 import {
-  clearDemoSuperAdminSession,
-  saveDemoSuperAdminSession,
   getDemoSuperAdminSessionServerSnapshot,
   getDemoSuperAdminSessionSnapshot,
   parseDemoSuperAdminSession,
@@ -54,15 +53,11 @@ export default function SuperAdminPage() {
   const [auditError, setAuditError] = useState("");
   const [loadingAudit, setLoadingAudit] = useState(false);
 
+  useRouteCatalog();
+  const staff = useStaffSession();
   useEffect(() => {
-    if (!session) {
-      fetch("/api/auth/me").then((r) => r.json()).then((d) => {
-        if (d?.user?.terminal) {
-          saveDemoSuperAdminSession({ username: d.user.full_name || "super-admin", terminalId: d.user.terminal });
-        }
-      }).catch(() => {});
-    }
-  }, [session]);
+    if (staff.status === "none" || staff.status === "admin") router.replace("/sign-in");
+  }, [router, staff.status]);
 
   useEffect(() => {
     if (!session) return;
@@ -126,8 +121,8 @@ export default function SuperAdminPage() {
             <button
               className="logout-button"
               type="button"
-              onClick={() => {
-                clearDemoSuperAdminSession();
+              onClick={async () => {
+                await signOutStaff();
                 router.replace("/sign-in");
               }}
             >

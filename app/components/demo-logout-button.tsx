@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { clearDemoAdminSession } from "@/lib/admin-session";
+import { signOutStaff } from "@/lib/use-staff-session";
 
 export default function DemoLogoutButton() {
   const router = useRouter();
@@ -10,8 +10,8 @@ export default function DemoLogoutButton() {
     <button
       className="logout-button"
       type="button"
-      onClick={() => {
-        clearDemoAdminSession();
+      onClick={async () => {
+        await signOutStaff();
         router.replace("/sign-in");
       }}
     >

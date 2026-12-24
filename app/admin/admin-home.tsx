@@ -1,25 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import RouteAdminClient from "@/app/admin/[routeId]/route-admin";
 import { catalogGetRouteBetween, useRouteCatalog } from "@/lib/route-catalog";
+import { useStaffSession } from "@/lib/use-staff-session";
 
 export default function AdminHomeClient() {
-  useRouteCatalog();
+  const catalog = useRouteCatalog();
   const router = useRouter();
-  const [routeId, setRouteId] = useState<string | null>(null);
+  const staff = useStaffSession();
 
   useEffect(() => {
-    fetch("/api/auth/me").then((r) => r.json()).then((d) => {
-      if (d?.role === "super_admin") { router.replace("/super-admin"); return; }
-      if (d?.user) {
-        const route = catalogGetRouteBetween(d.user.from_location, d.user.to_location);
-        if (route) setRouteId(route.routeId);
-      }
-    }).catch(() => {});
-  }, []);
+    if (staff.status === "super_admin") router.replace("/super-admin");
+    if (staff.status === "none") router.replace("/sign-in");
+  }, [router, staff.status]);
 
-  if (!routeId) return null;
-  return <RouteAdminClient routeId={routeId} />;
+  const route = staff.status === "admin" ? catalogGetRouteBetween(staff.from, staff.to) : undefined;
+  if (route) return <RouteAdminClient routeId={route.routeId} />;
+
+  return (
+    <main className="auth-screen">
+      <p role="status">
+        {staff.status === "admin" && catalog.loaded
+          ? `No route exists from ${staff.from} to ${staff.to}. Check your row in the admins table.`
+          : "Loading your dashboard..."}
+      </p>
+    </main>
+  );
 }

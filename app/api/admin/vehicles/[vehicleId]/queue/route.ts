@@ -46,12 +46,12 @@ export async function POST(
       action: "ADD_TO_QUEUE", entity: "vehicle_queue", entityId: vehicleId, routeId: resolvedRouteId,
       after: { queuePosition: nextPos },
     });
-    // Auto-register driver row (prototype: plaintext password = plate number)
+    // Auto-register driver row (signs in with plate number only)
     await client.query(
-      `INSERT INTO drivers (full_name, email, password, plate_number)
-       SELECT COALESCE(driver_name, 'Driver'), plate_number || '@demo.local', plate_number, plate_number
+      `INSERT INTO drivers (full_name, plate_number)
+       SELECT COALESCE(driver_name, 'Driver'), UPPER(plate_number)
        FROM vehicles WHERE vehicle_id = $1
-       ON CONFLICT (email) DO NOTHING`,
+       ON CONFLICT (plate_number) DO NOTHING`,
       [vehicleId]
     );
     await client.query("COMMIT");
