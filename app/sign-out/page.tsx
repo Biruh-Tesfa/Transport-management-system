@@ -1,12 +1,12 @@
 "use client";
 
-import { useClerk } from "@clerk/nextjs";
 import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 
 export default function SignOutPage() {
-  const { signOut } = useClerk();
+  const router = useRouter();
   useEffect(() => {
-    void signOut({ redirectUrl: "/sign-in" });
-  }, [signOut]);
+    fetch("/api/auth/logout", { method: "POST" }).finally(() => router.replace("/"));
+  }, [router]);
   return <main className="auth-screen"><p role="status">Signing out…</p></main>;
 }

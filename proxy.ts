@@ -1,35 +1,47 @@
-import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
-const isProtected = createRouteMatcher(["/admin(.*)", "/super-admin(.*)", "/driver-page(.*)"]);
+type Session = { role: string; id: number };
 
-export default clerkMiddleware(async (auth, req) => {
-  const { sessionClaims, userId } = await auth();
-  const role = (sessionClaims as { metadata?: { role?: string } } | null)?.metadata?.role;
-
-  // Redirect signed-in staff to their dashboard on the home route
-  if (req.nextUrl.pathname === "/" && userId) {
-    if (role === "super_admin") return NextResponse.redirect(new URL("/super-admin", req.url));
-    if (role === "admin") return NextResponse.redirect(new URL("/admin", req.url));
-    if (role === "driver") return NextResponse.redirect(new URL("/driver-page", req.url));
+function readSession(req: NextRequest): Session | null {
+  const raw = req.cookies.get("staff_session")?.value;
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as Session;
+  } catch {
+    return null;
   }
+}
 
-  if (isProtected(req)) {
-    if (!userId) {
-      return NextResponse.redirect(new URL("/sign-in", req.url));
-    }
-    // Block cross-role access
-    if (req.nextUrl.pathname.startsWith("/admin") && role !== "admin" && role !== "super_admin") {
-      return NextResponse.redirect(new URL("/", req.url));
-    }
-    if (req.nextUrl.pathname.startsWith("/super-admin") && role !== "super_admin") {
-      return NextResponse.redirect(new URL("/", req.url));
-    }
-    if (req.nextUrl.pathname.startsWith("/driver-page") && role !== "driver") {
-      return NextResponse.redirect(new URL("/", req.url));
+export default function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const session = readSession(request);
+
+  // protect staff routes
+  if (pathname.startsWith("/admin")) {
+    if (!session || (session.role !== "admin" && session.role !== "super_admin")) {
+      return NextResponse.redirect(new URL("/sign-in", request.url));
     }
   }
-});
+  if (pathname.startsWith("/super-admin")) {
+    if (!session || session.role !== "super_admin") {
+      return NextResponse.redirect(new URL("/sign-in", request.url));
+    }
+  }
+  if (pathname.startsWith("/driver-page")) {
+    if (!session || session.role !== "driver") {
+      return NextResponse.redirect(new URL("/sign-in", request.url));
+    }
+  }
+
+  // redirect signed-in staff away from home to their dashboard
+  if (pathname === "/" && session) {
+    if (session.role === "super_admin") return NextResponse.redirect(new URL("/super-admin", request.url));
+    if (session.role === "admin") return NextResponse.redirect(new URL("/admin", request.url));
+    if (session.role === "driver") return NextResponse.redirect(new URL("/driver-page", request.url));
+  }
+
+  return NextResponse.next();
+}
 
 export const config = {
   matcher: [
