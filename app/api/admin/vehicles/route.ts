@@ -117,6 +117,14 @@ export async function POST(request: Request) {
       after: { plateNumber: b.plateNumber, type: b.type, seatCapacity, mahberatName: b.mahberatName },
     });
 
+    // Auto-register a driver account for this vehicle (prototype: plaintext password = plate number)
+    await client.query(
+      `INSERT INTO drivers (full_name, email, password, plate_number)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (email) DO NOTHING`,
+      [b.driverName, (b.plateNumber as string).toUpperCase() + "@demo.local", (b.plateNumber as string).toUpperCase(), (b.plateNumber as string).toUpperCase()]
+    );
+
     await client.query("COMMIT");
     return NextResponse.json({ vehicleId, queuePosition: nextPos }, { status: 201 });
   } catch (error) {
