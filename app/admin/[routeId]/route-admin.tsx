@@ -186,8 +186,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
   const adminSession = useDemoAdminSession();
   const superAdminSession = useDemoSuperAdminSession();
   const adminAccess = adminSession?.routeId === routeId;
-  const superAdminAccess =
-    Boolean(route) && superAdminSession?.terminalId === route?.originTerminalId;
+  const superAdminAccess = false;
   const [activeTab, setActiveTab] = useState<"today" | "tomorrow">("today");
   const [modal, setModal] = useState<ModalKind>(null);
   const [flash, setFlash] = useState("");

@@ -46,8 +46,12 @@ export default function SignInPage() {
           {box("super_admin", "Super Admin")}
         </div>
         <form className="form-fields" onSubmit={submit}>
-          <label><span>Email</span><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-          <label><span>Password</span><input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+          {role !== "driver" && (
+            <>
+              <label><span>Email</span><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+              <label><span>Password</span><input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+            </>
+          )}
           {role === "super_admin" && (
             <label><span>Terminal</span>
               <select value={terminal} onChange={(e) => setTerminal(e.target.value)}>

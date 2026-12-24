@@ -5,15 +5,22 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 export async function POST(request: Request) {
   const body = await request.json();
-  const { role, email, password } = body;
+  const { role } = body;
   const table = role === "driver" ? "drivers" : role === "admin" ? "admins" : role === "super_admin" ? "super_admins" : null;
   if (!table) return NextResponse.json({ error: "invalid role" }, { status: 400 });
 
-  let query = `SELECT id FROM ${table} WHERE email = $1 AND password = $2 AND is_active = true`;
-  const params: unknown[] = [email, password];
-  if (role === "super_admin") { query += " AND terminal = $3"; params.push(body.terminal); }
-  if (role === "admin") { query += " AND from_location = $3 AND to_location = $4"; params.push(body.from_location, body.to_location); }
-  if (role === "driver") { query += " AND plate_number = $3"; params.push(body.plate_number); }
+  let query = "";
+  const params: unknown[] = [];
+  if (role === "driver") {
+    query = `SELECT id FROM drivers WHERE plate_number = $1 AND is_active = true`;
+    params.push(body.plate_number);
+  } else if (role === "admin") {
+    query = `SELECT id FROM admins WHERE email = $1 AND password = $2 AND is_active = true AND from_location = $3 AND to_location = $4`;
+    params.push(body.email, body.password, body.from_location, body.to_location);
+  } else {
+    query = `SELECT id FROM super_admins WHERE email = $1 AND password = $2 AND is_active = true AND terminal = $3`;
+    params.push(body.email, body.password, body.terminal);
+  }
 
   const result = await pool.query(query, params); // TODO: hashed passwords in production
   if (result.rowCount === 0) return NextResponse.json({ error: "invalid credentials" }, { status: 401 });
