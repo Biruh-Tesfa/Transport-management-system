@@ -356,16 +356,9 @@ export default function Home({
     setPendingBooking(null);
 
     const trip = scheduleTrips.find((item) => item.tripId === pending.tripId);
-    if (!trip) {
-      setBookingError(
-        lang === "EN"
-          ? "This pending trip is not currently loaded. Change the travel day or filter and try again."
-          : "ይህ በመጠባበቅ ላይ ያለ ጉዞ አሁን አልተጫነም። የጉዞ ቀን ወይም ማጣሪያ ይቀይሩ እና እንደገና ይሞክሩ።"
-      );
-      return;
-    }
+    const resolvedTripId = trip ? trip.tripId : pending.tripId;
 
-    setSelectedTripId(pending.tripId);
+    setSelectedTripId(resolvedTripId);
     setQty(pending.quantity);
     setNames([...pending.names]);
     setPhone(pending.phone);
@@ -388,7 +381,7 @@ export default function Home({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          tripId: trip.tripId,
+          tripId: resolvedTripId,
           requestKey: key,
           passengerNames: trimmedNames,
           phone: pending.phone.trim(),
@@ -435,13 +428,13 @@ export default function Home({
       const savedPending: PendingBookingRecord = {
         requestKey: savedRequestKey,
         bookingId: paymentResult.bookingId,
-        tripId: trip.tripId,
+        tripId: resolvedTripId,
         phone: pending.phone.trim(),
         quantity: pending.quantity,
         names: pending.names,
         totalEtb: Number(paymentResult.totalEtb),
-        routeName: routeById.get(trip.routeId)?.name ?? trip.routeId,
-        departureLabel: `${formatTime(trip.launchHour, trip.launchMinute)} ${trip.periodLabel}`,
+        routeName: routeById.get(resolvedTripId)?.name ?? pending.routeName,
+        departureLabel: pending.departureLabel,
         lockExpiresAt: paymentResult.lockExpiresAt ?? undefined,
       };
       writePendingBooking(savedPending);
@@ -1096,19 +1089,6 @@ export default function Home({
                   onClick={() => {
                     const pending = readPendingBooking();
                     if (!pending) return;
-                    const trip = scheduleTrips.find(
-                      (item) => item.tripId === pending.tripId
-                    );
-                    if (!trip) {
-                      setBookingError(lang === "EN" ? "This pending trip is not currently loaded. Change the travel day or filter and try again." : "ይህ በመጠባበቅ ላይ ያለ ጉዞ አሁን አልተጫነም። የጉዞ ቀን ወይም ማጣሪያ ይቀይሩ እና እንደገና ይሞክሩ።");
-                      return;
-                    }
-                    if (trip.status === "CANCELLED" || trip.status === "DEPARTED") {
-                      clearPendingBooking();
-                      setPendingBooking(null);
-                      setBookingError(lang === "EN" ? "This pending trip is no longer available." : "ይህ በመጠባበቅ ላይ ያለ ጉዞ አሁን አይገኝም።");
-                      return;
-                    }
                     if (isPendingCheckoutStale(pending)) {
                       startFreshBooking(pending);
                     } else {
