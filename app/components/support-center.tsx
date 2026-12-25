@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Headphones, X } from "lucide-react";
 import { catalogTerminalName, useRouteCatalog } from "@/lib/route-catalog";
+import { useDialogA11y } from "@/app/components/use-dialog-a11y";
 
 export type SupportMessageView = {
   messageId: string;
@@ -43,16 +45,16 @@ function roleLabel(role: string) {
 
 function MessageList({ messages }: { messages: SupportMessageView[] }) {
   return (
-    <div style={{ display: "grid", gap: 10, maxHeight: 320, overflowY: "auto" }}>
+    <div className="grid max-h-80 gap-3 overflow-y-auto">
       {messages.map((message) => (
-        <article key={message.messageId} style={{ padding: 12, borderRadius: 9, background: "#f7f8fa" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
-            <strong style={{ fontSize: 12 }}>
+        <article key={message.messageId} className="rounded-xl bg-secondary p-3">
+          <div className="flex justify-between gap-3">
+            <strong className="text-xs font-semibold">
               {message.senderName} · {roleLabel(message.senderRole)}
             </strong>
-            <time style={{ fontSize: 10, color: "#778096" }}>{messageTime(message.createdAt)}</time>
+            <time className="text-[10px] text-muted-foreground">{messageTime(message.createdAt)}</time>
           </div>
-          <p style={{ margin: "8px 0 0", whiteSpace: "pre-wrap", fontSize: 13 }}>{message.body}</p>
+          <p className="mt-2 whitespace-pre-wrap text-[13px]">{message.body}</p>
         </article>
       ))}
     </div>
@@ -79,6 +81,9 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  const closeSupport = useCallback(() => setIsOpen(false), []);
+  const supportDialog = useDialogA11y<HTMLDivElement>(mode === "PASSENGER" && isOpen, closeSupport);
 
   const terminalLabel = catalogTerminalName(terminalId);
   const complaintTerminalOptions = terminals.some(
@@ -153,6 +158,16 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
       ? threads.find((thread) => thread.threadId === selectedThreadId) ?? threads[0] ?? null
       : passengerThread;
 
+  const openThreadByCode = async (code: string) => {
+    const response = await fetch(`/api/support/threads?code=${encodeURIComponent(code.trim())}`, { cache: "no-store" });
+    const data = (await response.json().catch(() => null)) as { thread?: SupportThreadView; error?: string } | null;
+    if (!response.ok || !data?.thread) {
+      throw new Error(data?.error ?? `Request failed (${response.status}).`);
+    }
+    setPassengerThread(data.thread);
+    setActiveLookupCode(code.trim());
+  };
+
   const createComplaint = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
@@ -185,16 +200,6 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
     } finally {
       setBusy(false);
     }
-  };
-
-  const openThreadByCode = async (code: string) => {
-    const response = await fetch(`/api/support/threads?code=${encodeURIComponent(code.trim())}`, { cache: "no-store" });
-    const data = (await response.json().catch(() => null)) as { thread?: SupportThreadView; error?: string } | null;
-    if (!response.ok || !data?.thread) {
-      throw new Error(data?.error ?? `Request failed (${response.status}).`);
-    }
-    setPassengerThread(data.thread);
-    setActiveLookupCode(code.trim());
   };
 
   const sendPassengerReply = async (event: FormEvent<HTMLFormElement>) => {
@@ -286,34 +291,56 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
   if (mode === "PASSENGER") {
     return (
       <>
-        <button className="primary-small" type="button" onClick={() => setIsOpen(true)}>
+        <button
+          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setIsOpen(true)}
+        >
+          <Headphones size={16} aria-hidden="true" />
           {t.helpComplaints}
         </button>
         {isOpen ? (
-          <div className="booking-overlay" role="dialog" aria-modal="true" aria-label={t.terminalSupport}>
+          <div
+            ref={supportDialog.ref}
+            className="fixed inset-0 z-40"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.terminalSupport}
+          >
             <button
-              className="overlay-backdrop"
+              className="absolute inset-0 h-full w-full border-0 bg-overlay backdrop-blur-sm"
               type="button"
-              onClick={() => setIsOpen(false)}
+              onClick={closeSupport}
               aria-label={t.closeSupport}
             />
-            <aside className="booking-panel" style={{ maxWidth: 560 }}>
-              <div className="panel-head" style={{ marginBottom: 16 }}>
+            <aside className="absolute inset-y-0 right-0 w-full max-w-[480px] overflow-y-auto bg-card p-6 text-foreground shadow-(--shadow-lift) sm:p-8">
+              <div className="panel-head mb-7 flex items-start justify-between gap-4">
                 <div>
-                  <p className="eyebrow dark" style={{ marginBottom: 4 }}>
+                  <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
                     {terminalLabel} {t.terminal}
                   </p>
-                  <h2 style={{ margin: 0 }}>{t.helpComplaints}</h2>
+                  <h2>{t.helpComplaints}</h2>
                 </div>
-                <button className="close-button" type="button" onClick={() => setIsOpen(false)} aria-label="Close">
-                  ×
+                <button
+                  className="close-button"
+                  type="button"
+                  data-autofocus
+                  onClick={closeSupport}
+                  aria-label="Close"
+                >
+                  <X size={18} aria-hidden="true" />
                 </button>
               </div>
 
-              {notice ? <p role="status" className="status-pill green">{notice}</p> : null}
-              {error ? <p role="alert" className="login-error">{error}</p> : null}
+              {notice ? (
+                <p role="status" className="mb-4 rounded-xl border border-border bg-success-soft p-4 text-sm leading-relaxed text-success">
+                  {notice}
+                </p>
+              ) : null}
+              {error ? <p role="alert" className="login-error mb-4">{error}</p> : null}
 
-              <form className="form-fields" onSubmit={createComplaint}>
+              <form className="form-fields flex flex-col gap-5" onSubmit={createComplaint}>
                 <label>
                   <span>{t.terminal}</span>
                   <select
@@ -373,14 +400,13 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
               </form>
 
               {lookupCode ? (
-                <div style={{ marginTop: 16, padding: 12, background: "#eef4ff", borderRadius: 8 }}>
+                <div className="mt-4 rounded-xl border border-border bg-secondary p-4 text-sm">
                   {t.yourComplaintCode}: <strong>{lookupCode}</strong>
                 </div>
               ) : null}
 
               <form
-                className="form-fields"
-                style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid #e5e7eb" }}
+                className="form-fields mt-6 flex flex-col gap-5 border-t border-border pt-6"
                 onSubmit={openPassengerByCode}
               >
                 <label>
@@ -392,16 +418,20 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
                     placeholder="CMP-XXXXXXXX"
                   />
                 </label>
-                <button className="checkin-button" type="submit" disabled={busy}>
+                <button
+                  className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-card px-4 text-sm font-semibold text-foreground transition-colors hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-50"
+                  type="submit"
+                  disabled={busy}
+                >
                   {t.openComplaint}
                 </button>
               </form>
 
               {passengerThread ? (
-                <section style={{ marginTop: 18 }}>
-                  <h3 style={{ margin: "0 0 10px", fontSize: 14 }}>{passengerThread.subject}</h3>
+                <section className="mt-6">
+                  <h3 className="mb-3 text-sm font-semibold">{passengerThread.subject}</h3>
                   <MessageList messages={passengerThread.messages} />
-                  <form className="form-fields" style={{ marginTop: 12 }} onSubmit={sendPassengerReply}>
+                  <form className="form-fields mt-3 flex flex-col gap-4" onSubmit={sendPassengerReply}>
                     <label>
                       <span>{t.addMessage}</span>
                       <textarea
@@ -411,7 +441,7 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
                         onChange={(event) => setReply(event.target.value)}
                       />
                     </label>
-                    <button className="primary-small" type="submit" disabled={busy || !reply.trim()}>
+                    <button className="primary-button" type="submit" disabled={busy || !reply.trim()}>
                       {t.send}
                     </button>
                   </form>
@@ -429,47 +459,47 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
       <div className="panel-head-row">
         <div>
           <h2 style={{ marginBottom: 4 }}>Passenger complaints</h2>
-          <span style={{ fontSize: 11, color: "#778096" }}>
+          <span className="text-[11px] text-muted-foreground">
             {terminalLabel} · saved to the database
           </span>
         </div>
       </div>
       {error ? <p role="alert" className="login-error">{error}</p> : null}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 14, marginTop: 14 }}>
-        <div style={{ display: "grid", alignContent: "start", gap: 6 }}>
+      <div
+        className="mt-3.5 grid gap-3.5"
+        style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))" }}
+      >
+        <div className="grid content-start gap-1.5">
           {sortedThreads.length ? (
             sortedThreads.map((thread) => (
               <button
                 key={thread.threadId}
                 type="button"
                 onClick={() => setSelectedThreadId(thread.threadId)}
-                style={{
-                  textAlign: "left",
-                  padding: 10,
-                  border: `1px solid ${activeThread?.threadId === thread.threadId ? "#7186bd" : "#e1e5ed"}`,
-                  borderRadius: 8,
-                  background: activeThread?.threadId === thread.threadId ? "#f1f5ff" : "#fff",
-                  cursor: "pointer",
-                }}
+                className={`rounded-xl border p-2.5 text-left transition-colors ${
+                  activeThread?.threadId === thread.threadId
+                    ? "border-primary bg-secondary"
+                    : "border-border bg-card hover:bg-secondary"
+                }`}
               >
-                <strong style={{ display: "block", fontSize: 12 }}>{thread.subject}</strong>
-                <span style={{ color: "#778096", fontSize: 10 }}>
+                <strong className="block text-xs">{thread.subject}</strong>
+                <span className="text-[10px] text-muted-foreground">
                   Passenger · {thread.requesterName} · {thread.status}
                 </span>
               </button>
             ))
           ) : (
-            <p style={{ color: "#778096", fontSize: 12 }}>No passenger complaints for this terminal yet.</p>
+            <p className="text-xs text-muted-foreground">{t.noComplaints}</p>
           )}
         </div>
 
         {activeThread ? (
           <div>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginBottom: 10 }}>
+            <div className="mb-2.5 flex justify-between gap-2.5">
               <div>
-                <strong style={{ fontSize: 13 }}>{activeThread.subject}</strong>
-                <div style={{ color: "#778096", fontSize: 10, marginTop: 3 }}>
+                <strong className="text-[13px]">{activeThread.subject}</strong>
+                <div className="mt-1 text-[10px] text-muted-foreground">
                   Passenger · {activeThread.requesterName}
                   {activeThread.requesterPhone ? ` · ${activeThread.requesterPhone}` : ""}
                 </div>
@@ -477,7 +507,7 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
               <span className="status-pill">{activeThread.status}</span>
             </div>
             <MessageList messages={activeThread.messages} />
-            <form className="form-fields" style={{ marginTop: 12 }} onSubmit={sendSuperAdminReply}>
+            <form className="form-fields mt-3 flex flex-col gap-4" onSubmit={sendSuperAdminReply}>
               <label>
                 <span>Reply to passenger</span>
                 <textarea
@@ -487,7 +517,7 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
                   onChange={(event) => setReply(event.target.value)}
                 />
               </label>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div className="flex gap-2">
                 <button className="primary-small" type="submit" disabled={busy || !reply.trim()}>
                   Send reply
                 </button>

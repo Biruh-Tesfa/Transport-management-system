@@ -47,24 +47,41 @@ export default function SiteHeader({
       ];
 
   return (
-    <header className="topbar">
-      <div className="topbar-inner">
-        <Link className="brand" href={brandHref ?? "/"} aria-label="Menaheriya home" onClick={onBrandClick}>
-          <span className="brand-mark"><span /></span>
+    <header className="border-b border-border bg-card">
+      <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-8">
+        <Link
+          className="flex items-center gap-3 text-foreground no-underline"
+          href={brandHref ?? "/"}
+          aria-label="Menaheriya home"
+          onClick={onBrandClick}
+        >
+          <span
+            className="brand-mark relative grid size-10 shrink-0 place-items-center rounded-full border-2 border-primary"
+            aria-hidden="true"
+          >
+            <span />
+          </span>
           <span>
-            <strong>Menaheriya</strong>
-            <small>{subtitle}</small>
+            <strong className="block text-base font-semibold tracking-tight">Menaheriya</strong>
+            <small className="mt-0.5 block text-[11px] text-muted-foreground">{subtitle}</small>
           </span>
         </Link>
 
         {(showNavigation || Boolean(superAdminSession)) && (
-          <nav className="primary-nav" aria-label="Main navigation">
+          <nav
+            className="order-3 flex w-full items-center gap-1 overflow-x-auto sm:order-none sm:w-auto"
+            aria-label="Main navigation"
+          >
             {navItems.map((item) => {
               const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               return (
                 <Link
                   key={item.href}
-                  className={`nav-link ${active ? "active" : ""}`}
+                  className={`inline-flex min-h-10 shrink-0 items-center rounded-xl px-3 text-xs font-semibold transition-colors ${
+                    active
+                      ? "bg-secondary text-foreground"
+                      : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  }`}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                 >
@@ -76,7 +93,7 @@ export default function SiteHeader({
         )}
 
         {isStaffRoute || actions ? (
-          <div className="header-actions">
+          <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto sm:justify-end">
             {isStaffRoute ? <DemoLogoutButton /> : null}
             {actions}
           </div>

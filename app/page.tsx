@@ -2,6 +2,18 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import {
+  ArrowRight,
+  BusFront,
+  CalendarDays,
+  Check,
+  Clock3,
+  MapPin,
+  QrCode,
+  Search,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import { formatTime, type TripSchedule, type VehicleType } from "@/lib/data";
 import { getEthiopiaTravelDate } from "@/lib/service-day";
 import {
@@ -13,6 +25,7 @@ import {
 import SiteHeader from "@/app/components/site-header";
 import { useDemoAdminSession } from "@/app/components/use-demo-admin-session";
 import SupportCenter from "@/app/components/support-center";
+import { useDialogA11y } from "@/app/components/use-dialog-a11y";
 
 type Lang = "EN" | "አማ";
 
@@ -153,70 +166,6 @@ function verifyReasonMessage(reason?: string): string {
     default:
       return "Payment could not be confirmed. Check your reference number and try again.";
   }
-}
-
-function Icon({ name, size = 20 }: { name: string; size?: number }) {
-  const paths: Record<string, React.ReactNode> = {
-    location: (
-      <>
-        <path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" />
-        <circle cx="12" cy="10" r="2.5" />
-      </>
-    ),
-    calendar: (
-      <>
-        <rect x="3" y="5" width="18" height="16" rx="2" />
-        <path d="M16 3v4M8 3v4M3 10h18" />
-      </>
-    ),
-    search: (
-      <>
-        <circle cx="11" cy="11" r="7" />
-        <path d="m20 20-4-4" />
-      </>
-    ),
-    bus: (
-      <>
-        <rect x="3" y="4" width="18" height="14" rx="3" />
-        <path d="M7 18v3M17 18v3M3 11h18M7 8h.01M17 8h.01" />
-      </>
-    ),
-    clock: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7v5l3 2" />
-      </>
-    ),
-    shield: (
-      <>
-        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-        <path d="m9 12 2 2 4-4" />
-      </>
-    ),
-    qr: (
-      <>
-        <rect x="3" y="3" width="6" height="6" />
-        <rect x="15" y="3" width="6" height="6" />
-        <rect x="3" y="15" width="6" height="6" />
-        <path d="M15 15h2v2h-2zM19 15h2v2h-2zM15 19h2v2h-2zM19 19h2v2h-2z" />
-      </>
-    ),
-  };
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {paths[name]}
-    </svg>
-  );
 }
 
 const emptySubscribe = () => () => {};
@@ -441,6 +390,11 @@ export default function Home({
   };
 
   const closeBooking = () => setSelectedTripId(null);
+
+  const bookingDialog = useDialogA11y<HTMLDivElement>(
+    Boolean(selectedTrip && selectedRoute && selectedVehicle),
+    closeBooking
+  );
 
   const continueToPayment = async () => {
     if (isSubmittingBooking) return;
@@ -679,7 +633,7 @@ export default function Home({
   }
 
   return (
-    <main>
+    <main className="min-h-screen bg-background text-foreground">
       <SiteHeader
         subtitle={`${originName} Terminal`}
         onBrandClick={closeBooking}
@@ -690,12 +644,14 @@ export default function Home({
             <SupportCenter mode="PASSENGER" terminalId={originTerminalId} lang={lang} />
             <div className="language-switch" aria-label="Language">
               <button
+                type="button"
                 className={lang === "EN" ? "active" : ""}
                 onClick={() => setLang("EN")}
               >
                 EN
               </button>
               <button
+                type="button"
                 className={lang === "አማ" ? "active" : ""}
                 onClick={() => setLang("አማ")}
               >
@@ -706,110 +662,131 @@ export default function Home({
         }
       />
 
-      <section className="hero">
-        <div className="hero-inner">
-          <div className="hero-copy">
+      <section className="hero relative overflow-hidden border-b border-border bg-card">
+        <div className="journey-motif" aria-hidden="true" />
+        <div className="relative mx-auto w-full max-w-[1200px] px-5 pb-10 pt-10 sm:px-8 sm:pb-14 sm:pt-14">
+          <div className="mb-7 max-w-2xl">
             <p className="eyebrow">
               {lang === "EN"
                 ? `${originName} regional terminal`
                 : `${originNameAm} ክልላዊ ተርሚናል`}
             </p>
-            <h1>
+            <h1 className="text-4xl font-semibold leading-[1.05] tracking-[-0.045em] text-foreground sm:text-5xl lg:text-[56px]">
               {lang === "EN"
                 ? "Where are you travelling?"
                 : "የት ነው የሚጓዙት?"}
             </h1>
           </div>
-          <div className="search-card">
+
+          <div className="search-card relative grid gap-1 rounded-2xl border border-border bg-card p-2 shadow-(--shadow-lift) sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)_minmax(0,1.15fr)_auto]">
             {/* origin — fixed */}
-            <label>
-              <span>{lang === "EN" ? "From" : "መነሻ"}</span>
-              <div className="input-wrap">
-                <Icon name="location" size={18} />
-                <select
-                  value={originTerminalId}
-                  onChange={(e) => {
-                    if (adminSession) return;
-                    setPassengerOrigin(e.target.value);
-                    setDestination("all");
-                    setVehicleFilter("all");
-                  }}
-                  disabled={Boolean(adminSession)}
-                >
-                  {adminSession ? (
-                    <option value={originTerminalId}>{originName}</option>
-                  ) : (
-                    originTerminals.map((terminal) => (
-                      <option key={terminal.code} value={terminal.code}>
-                        {lang === "EN" ? terminal.name : terminal.nameAm}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
+            <label className="min-w-0 cursor-pointer rounded-xl px-3.5 py-2.5 transition-colors hover:bg-secondary focus-within:bg-secondary">
+              <span className="mb-2.5 block text-[11px] font-medium text-muted-foreground">
+                {lang === "EN" ? "From" : "መነሻ"}
+              </span>
+              <span className="flex min-w-0 items-center gap-2.5 text-muted-foreground">
+                <MapPin size={18} className="shrink-0 text-primary" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <select
+                    className="min-h-6 w-full min-w-0 border-0 bg-transparent p-0 text-[13px] font-semibold text-foreground disabled:cursor-not-allowed disabled:opacity-70"
+                    value={originTerminalId}
+                    onChange={(e) => {
+                      if (adminSession) return;
+                      setPassengerOrigin(e.target.value);
+                      setDestination("all");
+                      setVehicleFilter("all");
+                    }}
+                    disabled={Boolean(adminSession)}
+                  >
+                    {adminSession ? (
+                      <option value={originTerminalId}>{originName}</option>
+                    ) : (
+                      originTerminals.map((terminal) => (
+                        <option key={terminal.code} value={terminal.code}>
+                          {lang === "EN" ? terminal.name : terminal.nameAm}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </span>
+              </span>
             </label>
 
             {/* destination */}
-            <label>
-              <span>{lang === "EN" ? "To" : "መድረሻ"}</span>
-              <div className="input-wrap">
-                <Icon name="location" size={18} />
-                <select
-                  value={activeDestination}
-                  onChange={(e) => setDestination(e.target.value)}
-                >
-                  {!adminSession && (
-                    <option value="all">
-                      {lang === "EN" ? "All destinations" : "ሁሉም መድረሻዎች"}
-                    </option>
-                  )}
-                  {visibleRoutes.map((r) => (
-                    <option key={r.routeId} value={r.routeId}>
-                      {lang === "EN" ? r.destination : r.destinationAm}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <label className="min-w-0 cursor-pointer rounded-xl px-3.5 py-2.5 transition-colors hover:bg-secondary focus-within:bg-secondary">
+              <span className="mb-2.5 block text-[11px] font-medium text-muted-foreground">
+                {lang === "EN" ? "To" : "መድረሻ"}
+              </span>
+              <span className="flex min-w-0 items-center gap-2.5 text-muted-foreground">
+                <MapPin size={18} className="shrink-0 text-primary" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <select
+                    className="min-h-6 w-full min-w-0 border-0 bg-transparent p-0 text-[13px] font-semibold text-foreground"
+                    value={activeDestination}
+                    onChange={(e) => setDestination(e.target.value)}
+                  >
+                    {!adminSession && (
+                      <option value="all">
+                        {lang === "EN" ? "All destinations" : "ሁሉም መድረሻዎች"}
+                      </option>
+                    )}
+                    {visibleRoutes.map((r) => (
+                      <option key={r.routeId} value={r.routeId}>
+                        {lang === "EN" ? r.destination : r.destinationAm}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </span>
             </label>
 
             {/* travel day — TODAY or TOMORROW only */}
-            <label>
-              <span>{lang === "EN" ? "Travel date" : "የጉዞ ቀን"}</span>
-              <div className="input-wrap">
-                <Icon name="calendar" size={18} />
-                <select
-                  value={travelDay}
-                  onChange={(e) =>
-                    setTravelDay(e.target.value as "today" | "tomorrow")
-                  }
-                >
-                  <option value="today">
-                    {lang === "EN"
-                      ? `Today — ${todayLabel}`
-                      : `ዛሬ — ${todayLabel}`}
-                  </option>
-                  <option value="tomorrow">
-                    {lang === "EN"
-                      ? `Tomorrow — ${tomorrowLabel}`
-                      : `ነገ — ${tomorrowLabel}`}
-                  </option>
-                </select>
-              </div>
+            <label className="min-w-0 cursor-pointer rounded-xl px-3.5 py-2.5 transition-colors hover:bg-secondary focus-within:bg-secondary">
+              <span className="mb-2.5 block text-[11px] font-medium text-muted-foreground">
+                {lang === "EN" ? "Travel date" : "የጉዞ ቀን"}
+              </span>
+              <span className="flex min-w-0 items-center gap-2.5 text-muted-foreground">
+                <CalendarDays size={18} className="shrink-0 text-primary" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <select
+                    className="min-h-6 w-full min-w-0 border-0 bg-transparent p-0 text-[13px] font-semibold text-foreground"
+                    value={travelDay}
+                    onChange={(e) =>
+                      setTravelDay(e.target.value as "today" | "tomorrow")
+                    }
+                  >
+                    <option value="today">
+                      {lang === "EN"
+                        ? `Today — ${todayLabel}`
+                        : `ዛሬ — ${todayLabel}`}
+                    </option>
+                    <option value="tomorrow">
+                      {lang === "EN"
+                        ? `Tomorrow — ${tomorrowLabel}`
+                        : `ነገ — ${tomorrowLabel}`}
+                    </option>
+                  </select>
+                </span>
+              </span>
             </label>
 
-            <button className="search-button" aria-label="Search trips">
-              <Icon name="search" />
+            <button
+              type="button"
+              className="inline-flex min-h-12 items-center justify-center gap-2 self-stretch rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 sm:mb-2 sm:self-end"
+              aria-label="Search trips"
+            >
+              <Search size={18} aria-hidden="true" />
               <span>{lang === "EN" ? "Search" : "ፈልግ"}</span>
             </button>
           </div>
         </div>
       </section>
 
-      <section className="content">
-        <div className="main-column">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow dark">
+      <section className="mx-auto grid w-full max-w-[1200px] gap-8 px-5 py-9 sm:px-8 sm:py-12 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
+        <div className="min-w-0">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+            <div className="min-w-0">
+              <p className="eyebrow">
                 {travelDay === "today"
                   ? lang === "EN"
                     ? "Today's departures"
@@ -818,7 +795,7 @@ export default function Home({
                   ? "Tomorrow's departures"
                   : "የነገ ጉዞዎች"}
               </p>
-              <h2>
+              <h2 className="text-2xl font-semibold tracking-[-0.03em] text-foreground sm:text-[28px]">
                 {activeDestination === "all"
                   ? lang === "EN"
                     ? `All routes from ${originName}`
@@ -830,8 +807,8 @@ export default function Home({
                   : ""}
               </h2>
             </div>
-            <label className="filter-wrap">
-              <span>{lang === "EN" ? "Vehicle" : "ተሸከርካሪ"}</span>
+            <label className="filter-wrap flex shrink-0 items-center gap-2.5 text-xs text-muted-foreground">
+              <span className="font-medium">{lang === "EN" ? "Vehicle" : "ተሸከርካሪ"}</span>
               <select
                 value={vehicleFilter}
                 onChange={(e) => setVehicleFilter(e.target.value)}
@@ -866,98 +843,142 @@ export default function Home({
               </p>
             </div>
           ) : (
-            <div className="trip-list">
+            <div className="grid gap-3">
               {trips.map((trip) => {
                 const route = routeById.get(trip.routeId)!;
                 const vehicle = trip.vehicle;
                 const isFull = trip.status === "FULL" || trip.remainingSeats === 0;
                 const isScarce = trip.remainingSeats > 0 && trip.remainingSeats <= 3;
                 return (
-                  <article className="trip-card" key={trip.tripId}>
-                    <div className="trip-time">
-                      <strong>{formatTime(trip.launchHour, trip.launchMinute)}</strong>
-                      <span>{trip.periodLabel}</span>
-                      {trip.status === "DELAYED" && (
-                        <span className="status-pill amber" style={{ marginTop: 4, fontSize: 9 }}>
-                          +{trip.delayMinutes}min
-                        </span>
-                      )}
-                    </div>
-                    <div className="trip-route">
-                      <span className="route-dot" />
-                      <div>
-                        <h3>
-                          {lang === "EN" ? route.destination : route.destinationAm}
-                        </h3>
-                        <p>{lang === "EN" ? route.destinationAm : route.destination}</p>
-                      </div>
-                    </div>
-                    <div className="vehicle-info">
-                      <span className="vehicle-icon">
-                        <Icon name="bus" />
-                      </span>
-                      <div>
-                        <strong>
-                          {lang === "EN"
-                            ? vehicle.type === "BUS"
-                              ? "Regional Bus"
-                              : "Minibus"
-                            : vehicle.type === "BUS"
-                            ? "አውቶብስ"
-                            : "ሚኒባስ"}
+                  <article
+                    key={trip.tripId}
+                    className="grid gap-4 rounded-2xl border border-border bg-card p-4 shadow-(--shadow-card) transition-shadow hover:shadow-(--shadow-lift) sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-5"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4">
+                      <div className="w-[84px] shrink-0">
+                        <strong className="block text-2xl font-semibold leading-none tracking-[-0.04em] text-foreground">
+                          {formatTime(trip.launchHour, trip.launchMinute)}
                         </strong>
-                        <span>{vehicle.plateNumber}</span>
+                        <span className="mt-1.5 block text-xs text-muted-foreground">
+                          {trip.periodLabel}
+                        </span>
+                        {trip.status === "DELAYED" && (
+                          <span className="mt-1.5 inline-flex items-center rounded-full bg-highlight/25 px-2 py-0.5 text-[10px] font-semibold text-foreground">
+                            +{trip.delayMinutes}min
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex min-w-[140px] flex-1 items-start gap-2.5">
+                        <span
+                          className="mt-1.5 block size-2.5 shrink-0 rounded-full border-[3px] border-primary bg-card"
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <h3 className="text-[15px] font-semibold leading-snug tracking-[-0.015em] text-foreground">
+                            {lang === "EN" ? route.destination : route.destinationAm}
+                          </h3>
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            {lang === "EN" ? route.destinationAm : route.destination}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary"
+                          aria-hidden="true"
+                        >
+                          <BusFront size={18} />
+                        </span>
+                        <div>
+                          <strong className="block text-xs font-semibold text-foreground">
+                            {lang === "EN"
+                              ? vehicle.type === "BUS"
+                                ? "Regional Bus"
+                                : "Minibus"
+                              : vehicle.type === "BUS"
+                              ? "አውቶብስ"
+                              : "ሚኒባስ"}
+                          </strong>
+                          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                            {vehicle.plateNumber}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="min-w-[88px]">
+                        {isFull ? (
+                          <>
+                            <strong className="inline-flex items-center gap-1.5 rounded-full bg-highlight/25 px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                              <span className="size-1.5 rounded-full bg-highlight" aria-hidden="true" />
+                              ሙሉ / FULL
+                            </strong>
+                            <span className="mt-1 block text-[11px] text-muted-foreground">
+                              {lang === "EN"
+                                ? "Seats may reopen shortly"
+                                : "ቦታ ሊለቀቅ ይችላል"}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <strong
+                              className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+                                isScarce ? "text-foreground" : "text-success"
+                              }`}
+                            >
+                              {isScarce ? (
+                                <span className="size-1.5 rounded-full bg-highlight" aria-hidden="true" />
+                              ) : null}
+                              {trip.remainingSeats}{" "}
+                              {lang === "EN" ? "seats" : "ቦታዎች"}
+                            </strong>
+                            <span
+                              className={`mt-1 block text-[11px] ${
+                                isScarce ? "text-foreground" : "text-muted-foreground"
+                              }`}
+                            >
+                              {isScarce
+                                ? lang === "EN"
+                                  ? "Almost full"
+                                  : "ሙሉ ሊሆን ቀርቧል"
+                                : lang === "EN"
+                                ? "Available"
+                                : "ይገኛል"}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
-                    <div className="seat-info">
-                      {isFull ? (
-                        <>
-                          <strong className="scarce">ሙሉ / FULL</strong>
-                          <span>
-                            {lang === "EN"
-                              ? "Seats may reopen shortly"
-                              : "ቦታ ሊለቀቅ ይችላል"}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <strong className={isScarce ? "scarce" : ""}>
-                            {trip.remainingSeats}{" "}
-                            {lang === "EN" ? "seats" : "ቦታዎች"}
-                          </strong>
-                          <span>
-                            {isScarce
-                              ? lang === "EN"
-                                ? "Almost full"
-                                : "ሙሉ ሊሆን ቀርቧል"
-                              : lang === "EN"
-                              ? "Available"
-                              : "ይገኛል"}
-                          </span>
-                        </>
-                      )}
+
+                    <div className="flex items-center justify-between gap-4 border-t border-border pt-4 sm:flex-col sm:items-end sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
+                      <div className="text-left sm:text-right">
+                        <strong className="block text-2xl font-semibold leading-none tracking-[-0.04em] text-foreground">
+                          {trip.fareEtb}{" "}
+                          <small className="text-[11px] font-medium tracking-normal text-muted-foreground">
+                            ETB
+                          </small>
+                        </strong>
+                        <span className="mt-1 block text-[11px] text-muted-foreground">
+                          {lang === "EN" ? "per passenger" : "በአንድ ሰው"}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="inline-flex h-10 min-w-[92px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:bg-secondary disabled:text-muted-foreground"
+                        disabled={isFull}
+                        onClick={() => !isFull && openBooking(trip.tripId)}
+                      >
+                        {isFull
+                          ? lang === "EN"
+                            ? "Full"
+                            : "ሙሉ"
+                          : lang === "EN"
+                          ? "Select"
+                          : "ምረጥ"}
+                        {!isFull ? <ArrowRight size={14} aria-hidden="true" /> : null}
+                      </button>
                     </div>
-                    <div className="fare-info">
-                      <strong>
-                        {trip.fareEtb} <small>ETB</small>
-                      </strong>
-                      <span>
-                        {lang === "EN" ? "per passenger" : "በአንድ ሰው"}
-                      </span>
-                    </div>
-                    <button
-                      className="book-button"
-                      disabled={isFull}
-                      onClick={() => !isFull && openBooking(trip.tripId)}
-                    >
-                      {isFull
-                        ? lang === "EN"
-                          ? "Full"
-                          : "ሙሉ"
-                        : lang === "EN"
-                        ? "Select"
-                        : "ምረጥ"}
-                    </button>
                   </article>
                 );
               })}
@@ -965,32 +986,17 @@ export default function Home({
           )}
         </div>
 
-        <aside className="side-column">
+        <aside className="grid min-w-0 gap-4">
           {pendingBooking && (
-            <div
-              className="help-card"
-              style={{
-                marginBottom: 12,
-                border: "1px solid #fde68a",
-                background: "#fffbeb",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 12,
-                  flexWrap: "wrap",
-                }}
-              >
-                <div>
-                  <strong style={{ fontSize: 13 }}>
+            <div className="rounded-2xl border border-highlight/50 bg-highlight/15 p-4 sm:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <strong className="block text-[13px] font-semibold text-foreground">
                     {pendingStale
                       ? lang === "EN" ? "Payment lock expired" : "የክፍያ ጊዜ አልፏል"
                       : lang === "EN" ? "Pending payment" : "በመጠባበቅ ላይ ያለ ክፍያ"}
                   </strong>
-                  <p style={{ margin: "4px 0 0", color: "#92400e", fontSize: 12 }}>
+                  <p className="mt-1 text-xs leading-relaxed text-foreground/80">
                     {pendingStale
                       ? lang === "EN"
                         ? "Your booking lock expired. Update your details and continue to get a new one."
@@ -999,8 +1005,8 @@ export default function Home({
                   </p>
                 </div>
                 <button
-                  className="primary-button"
-                  style={{ width: "auto", padding: "0 14px", height: 38 }}
+                  type="button"
+                  className="inline-flex h-10 w-full shrink-0 items-center justify-center rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90 sm:w-auto"
                   onClick={() => {
                     const pending = readPendingBooking();
                     if (!pending) return;
@@ -1031,92 +1037,109 @@ export default function Home({
               </div>
             </div>
           )}
-          <div className="status-card">
-            <div className="status-head">
-              <span>
-                <i /> {lang === "EN" ? "Terminal open" : "ተርሚናል ክፍት"}
+
+          <section className="rounded-2xl bg-primary p-5 text-primary-foreground shadow-(--shadow-card)">
+            <div className="flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2 text-xs font-medium">
+                <span className="size-2 rounded-full bg-highlight" aria-hidden="true" />
+                {lang === "EN" ? "Terminal open" : "ተርሚናል ክፍት"}
               </span>
-              <strong>ንጋት</strong>
+              <strong className="text-sm font-semibold text-highlight">ንጋት</strong>
             </div>
-            <p>
+            <p className="mt-3 border-b border-primary-foreground/20 pb-4 text-xs leading-relaxed text-primary-foreground/75">
               {lang === "EN"
                 ? "Booking window opens 6:00 AM EAT"
                 : "ቦታ ማስያዝ 12:00 ንጋት ይጀምራል"}
             </p>
-            <div className="status-grid">
+            <div className="mt-4 grid grid-cols-2 gap-4">
               <div>
-                <strong>{statusTrips.filter((trip) => trip.vehicleId && trip.status !== "CANCELLED").length}</strong>
-                <span>
+                <strong className="block text-2xl font-semibold tracking-[-0.04em]">
+                  {statusTrips.filter((trip) => trip.vehicleId && trip.status !== "CANCELLED").length}
+                </strong>
+                <span className="mt-1 block text-[11px] text-primary-foreground/70">
                   {travelDay === "today"
                     ? lang === "EN" ? "Departures today" : "የዛሬ ጉዞዎች"
                     : lang === "EN" ? "Departures tomorrow" : "የነገ ጉዞዎች"}
                 </span>
               </div>
-              <div>
-                <strong>
+              <div className="border-l border-primary-foreground/20 pl-4">
+                <strong className="block text-2xl font-semibold tracking-[-0.04em]">
                   {statusTrips.filter((trip) => trip.status === "FULL").length}
                 </strong>
-                <span>{lang === "EN" ? "Full trips" : "ሙሉ ጉዞዎች"}</span>
+                <span className="mt-1 block text-[11px] text-primary-foreground/70">
+                  {lang === "EN" ? "Full trips" : "ሙሉ ጉዞዎች"}
+                </span>
               </div>
             </div>
-          </div>
+          </section>
 
-          <div className="help-card">
-            <h3>
+          <section className="rounded-2xl border border-border bg-card p-5 shadow-(--shadow-card)">
+            <h3 className="mb-4 text-sm font-semibold tracking-[-0.02em] text-foreground">
               {lang === "EN" ? "Before you travel" : "ከመጓዝዎ በፊት"}
             </h3>
-            <div className="help-item">
-              <span>
-                <Icon name="shield" />
-              </span>
-              <div>
-                <strong>
-                  {lang === "EN" ? "Pay with Telebirr or CBE" : "በቴሌቢር ወይም የኢትዮጵያ ባንክ ይክፈሉ"}
-                </strong>
-                <p>
-                  {lang === "EN"
-                    ? "Send money to the account shown, then verify your Transaction Reference ID to confirm your booking."
-                    : "የሚታየውን አካውንት በመጠቀም ገንዘብ ይላኩ፣ በመቀጠል ቦታዎን ለማረጋገጥ የትራንዛክሽን ማጣቀሻ ID-ዎን ያረጋግጡ።"}
-                </p>
+            <div className="grid gap-4">
+              <div className="flex gap-3">
+                <span
+                  className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary"
+                  aria-hidden="true"
+                >
+                  <ShieldCheck size={18} />
+                </span>
+                <div className="min-w-0">
+                  <strong className="block text-xs font-semibold leading-relaxed text-foreground">
+                    {lang === "EN" ? "Pay with Telebirr or CBE" : "በቴሌቢር ወይም የኢትዮጵያ ባንክ ይክፈሉ"}
+                  </strong>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {lang === "EN"
+                      ? "Send money to the account shown, then verify your Transaction Reference ID to confirm your booking."
+                      : "የሚታየውን አካውንት በመጠቀም ገንዘብ ይላኩ፣ በመቀጠል ቦታዎን ለማረጋገጥ የትራንዛክሽን ማጣቀሻ ID-ዎን ያረጋግጡ።"}
+                  </p>
+                </div>
+              </div>
+              <div className="flex gap-3">
+                <span
+                  className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary"
+                  aria-hidden="true"
+                >
+                  <QrCode size={18} />
+                </span>
+                <div className="min-w-0">
+                  <strong className="block text-xs font-semibold leading-relaxed text-foreground">
+                    {lang === "EN"
+                      ? "Enter your Transaction Reference ID"
+                      : "መተግበሪያ ID-ዎን ያስገቡ"}
+                  </strong>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {lang === "EN"
+                      ? "Check.et verifies your payment instantly against bank records."
+                      : "Check.et ክፍያዎን ከባንክ መዝገብ ጋር በማመሳከር ወዲያውኑ ያረጋግጣል።"}
+                  </p>
+                </div>
+              </div>
+              <div className="flex gap-3">
+                <span
+                  className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-primary"
+                  aria-hidden="true"
+                >
+                  <Clock3 size={18} />
+                </span>
+                <div className="min-w-0">
+                  <strong className="block text-xs font-semibold leading-relaxed text-foreground">
+                    {lang === "EN" ? "Arrive on time" : "ወቅቱን ጠብቀው ይምጡ"}
+                  </strong>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    {lang === "EN"
+                      ? "Be at the terminal before launch"
+                      : "ከጉዞ በፊት ተርሚናል ይድረሱ"}
+                  </p>
+                </div>
               </div>
             </div>
-            <div className="help-item">
-              <span>
-                <Icon name="qr" />
-              </span>
-              <div>
-                <strong>
-                  {lang === "EN"
-                    ? "Enter your Transaction Reference ID"
-                    : "መተግበሪያ ID-ዎን ያስገቡ"}
-                </strong>
-                <p>
-                  {lang === "EN"
-                    ? "Check.et verifies your payment instantly against bank records."
-                    : "Check.et ክፍያዎን ከባንክ መዝገብ ጋር በማመሳከር ወዲያውኑ ያረጋግጣል።"}
-                </p>
-              </div>
-            </div>
-            <div className="help-item">
-              <span>
-                <Icon name="clock" />
-              </span>
-              <div>
-                <strong>
-                  {lang === "EN" ? "Arrive on time" : "ወቅቱን ጠብቀው ይምጡ"}
-                </strong>
-                <p>
-                  {lang === "EN"
-                    ? "Be at the terminal before launch"
-                    : "ከጉዞ በፊት ተርሚናል ይድረሱ"}
-                </p>
-              </div>
-            </div>
-          </div>
+          </section>
 
           {/* Route quick-glance */}
-          <div className="help-card" style={{ marginTop: 12 }}>
-            <h3>
+          <section className="rounded-2xl border border-border bg-card p-5 shadow-(--shadow-card)">
+            <h3 className="mb-3 text-sm font-semibold tracking-[-0.02em] text-foreground">
               {adminSession
                 ? lang === "EN"
                   ? "My route"
@@ -1127,266 +1150,319 @@ export default function Home({
                 ? "ከጎንደር መስመሮች"
                 : "ከባህር ዳር መስመሮች"}
             </h3>
-            {visibleRoutes.map((r) => (
-              <div
-                key={r.routeId}
-                className="help-item"
-                style={{ cursor: "pointer" }}
-                onClick={() => setDestination(r.routeId)}
-              >
-                <span style={{ width: 34, height: 34, flexShrink: 0, borderRadius: "50%", background: "#f1f4fa", display: "grid", placeItems: "center", color: "#63718a" }}>
-                  <Icon name="bus" size={16} />
-                </span>
-                <div>
-                  <strong style={{ fontSize: 12 }}>
-                    {lang === "EN" ? r.destination : r.destinationAm}
-                  </strong>
-                  <p style={{ margin: "3px 0 0", color: "#969dab", fontSize: 10 }}>
-                    {r.distanceKm} km ·{" "}
-                    {lang === "EN"
-                      ? `from ${r.defaultFareBus} ETB`
-                      : `ከ ${r.defaultFareBus} ብር`}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </div>
+            <div className="grid gap-1">
+              {visibleRoutes.map((r) => (
+                <button
+                  key={r.routeId}
+                  type="button"
+                  className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-secondary"
+                  onClick={() => setDestination(r.routeId)}
+                >
+                  <span
+                    className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-muted-foreground"
+                    aria-hidden="true"
+                  >
+                    <BusFront size={16} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <strong className="block text-xs font-semibold text-foreground">
+                      {lang === "EN" ? r.destination : r.destinationAm}
+                    </strong>
+                    <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                      {r.distanceKm} km ·{" "}
+                      {lang === "EN"
+                        ? `from ${r.defaultFareBus} ETB`
+                        : `ከ ${r.defaultFareBus} ብር`}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
         </aside>
       </section>
 
       {/* ── Booking overlay ───────────────────────────────────────────── */}
       {selectedTrip && selectedRoute && selectedVehicle && (
         <div
+          ref={bookingDialog.ref}
           className="booking-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="Ticket booking"
         >
           <button
+            type="button"
             className="overlay-backdrop"
             onClick={closeBooking}
             aria-label="Close booking"
           />
           <aside className="booking-panel">
-            <>
-                <div className="panel-head">
-                  <div>
-                    <p className="eyebrow dark">
-                      {lang === "EN" ? "New booking" : "አዲስ ቦታ ማስያዝ"}
-                    </p>
-                    <h2>
-                      {selectedRoute.name}
-                    </h2>
+            <div className="panel-head">
+              <div className="min-w-0">
+                <p className="eyebrow dark">
+                  {lang === "EN" ? "New booking" : "አዲስ ቦታ ማስያዝ"}
+                </p>
+                <h2>
+                  {selectedRoute.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="close-button"
+                data-autofocus
+                onClick={closeBooking}
+                aria-label="Close"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/60 px-4 py-3">
+              <span className="text-xs text-muted-foreground">
+                {selectedVehicle.type === "BUS"
+                  ? "Regional Bus"
+                  : "Minibus"}{" "}
+                · {selectedVehicle.plateNumber}
+              </span>
+              <strong className="text-sm font-semibold text-foreground">
+                {formatTime(selectedTrip.launchHour, selectedTrip.launchMinute)}{" "}
+                {selectedTrip.periodLabel}
+              </strong>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 py-5">
+              <div>
+                <strong className="block text-sm font-semibold text-foreground">
+                  {lang === "EN" ? "Passengers" : "ተሳፋሪዎች"}
+                </strong>
+                <span className="mt-1 block text-[11px] text-muted-foreground">
+                  {lang === "EN"
+                    ? "Maximum 4 per phone"
+                    : "ከአንድ ስልክ ቢበዛ 4"}
+                </span>
+              </div>
+              <div className="inline-flex h-10 shrink-0 items-center overflow-hidden rounded-xl border border-border bg-card">
+                <button
+                  type="button"
+                  className="grid h-10 w-10 place-items-center text-base text-foreground transition-colors hover:bg-secondary"
+                  onClick={() => changeQty(qty - 1)}
+                  aria-label={lang === "EN" ? "Decrease passengers" : "ተሳፋሪዎችን ቀንስ"}
+                >
+                  −
+                </button>
+                <strong className="w-8 text-center text-sm font-semibold text-foreground">
+                  {qty}
+                </strong>
+                <button
+                  type="button"
+                  className="grid h-10 w-10 place-items-center text-base text-foreground transition-colors hover:bg-secondary"
+                  onClick={() => changeQty(qty + 1)}
+                  aria-label={lang === "EN" ? "Increase passengers" : "ተሳፋሪዎችን ጨምር"}
+                >
+                  +
+                </button>
+              </div>
+            </div>
+
+            <div className="form-fields flex flex-col gap-4">
+              {names.map((name, i) => (
+                <label key={i}>
+                  <span>
+                    {i === 0
+                      ? lang === "EN"
+                        ? "Primary passenger"
+                        : "ዋናው ተሳፋሪ"
+                      : `${lang === "EN" ? "Passenger" : "ተሳፋሪ"} ${i + 1}`}
+                  </span>
+                  <input
+                    required
+                    value={name}
+                    onChange={(e) =>
+                      setNames((prev) =>
+                        prev.map((v, idx) => (idx === i ? e.target.value : v))
+                      )
+                    }
+                    placeholder={
+                      lang === "EN" ? "Full name" : "ሙሉ ስም"
+                    }
+                  />
+                </label>
+              ))}
+              <label>
+                <span>
+                  {lang === "EN" ? "Phone number" : "ስልክ ቁጥር"}
+                </span>
+                <input
+                  required
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+251 9…"
+                  inputMode="tel"
+                />
+              </label>
+            </div>
+
+            {paymentStep === "idle" ? (
+              <div className="mt-5">
+                {bookingError ? (
+                  <p role="alert" className="login-error mb-4">
+                    {bookingError}
+                  </p>
+                ) : null}
+                <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
+                  <span className="text-sm text-muted-foreground">
+                    {lang === "EN" ? "Total" : "ጠቅላላ"}
+                  </span>
+                  <strong className="text-2xl font-semibold tracking-[-0.04em] text-foreground">
+                    {selectedTrip.fareEtb * qty} ETB
+                  </strong>
+                </div>
+                <button
+                  type="button"
+                  className="primary-button mt-4"
+                  onClick={continueToPayment}
+                  disabled={isSubmittingBooking}
+                >
+                  {isSubmittingBooking
+                    ? lang === "EN" ? "Creating booking…" : "ቦታ በማስያዝ ላይ…"
+                    : lang === "EN" ? "Continue to payment" : "ወደ ክፍያ ይቀጥሉ"}
+                </button>
+              </div>
+            ) : paymentStep === "verifying" ? (
+              <div className="verify-loading">
+                <div className="verify-spinner" aria-hidden="true" />
+                <p>{lang === "EN" ? "Verifying your payment…" : "ክፍያዎን በማረጋገጥ ላይ…"}</p>
+                <span className="verify-loading-hint">
+                  {lang === "EN"
+                    ? "Please keep this page open. Bank checks can take a couple of minutes — we keep trying for you."
+                    : "እባክዎ ገጹን አትዘግቱ። የባንክ ማረጋገጫ እስከ ሁለት ደቂቃ ሊወስድ ይችላል — እኛ መሞከራችንን እንቀጥላለን።"}
+                </span>
+              </div>
+            ) : paymentStep === "success" ? (
+              <div className="verify-result success" role="status">
+                <div className="verify-result-mark">
+                  <Check size={26} strokeWidth={2.5} aria-hidden="true" />
+                </div>
+                <h3>{lang === "EN" ? "Payment confirmed" : "ክፍያው ተረጋግጧል"}</h3>
+                <p>
+                  {lang === "EN"
+                    ? "Your seats are confirmed. Keep your booking ID for boarding."
+                    : "ቦታዎችዎ ተረጋግጠዋል። ለመሳፈር የቦታ ማስያዣ ቁጥርዎን ይያዙ።"}
+                </p>
+                {paymentResult?.amount != null && (
+                  <p>
+                    {lang === "EN" ? "Paid" : "የተከፈለ"}:{" "}
+                    <strong>{paymentResult.amount} ETB</strong>
+                    {paymentResult.payerName ? ` · ${paymentResult.payerName}` : ""}
+                  </p>
+                )}
+                {paymentResult?.bookingId && (
+                  <div className="verify-result-ref">
+                    {lang === "EN" ? "Booking ID" : "የቦታ ማስያዣ ቁጥር"}: {paymentResult.bookingId}
                   </div>
+                )}
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={viewConfirmedTicket}
+                >
+                  {lang === "EN" ? "View my ticket" : "ትኬቴን ይመልከቱ"}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="mt-5 flex items-center justify-between gap-4 border-t border-border pt-4">
+                  <span className="text-sm text-muted-foreground">
+                    {lang === "EN" ? "Total" : "ጠቅላላ"}
+                  </span>
+                  <strong className="text-2xl font-semibold tracking-[-0.04em] text-foreground">
+                    {selectedTrip.fareEtb * qty} ETB
+                  </strong>
+                </div>
+                <div className="verify-card">
+                  <p className="verify-eyebrow">
+                    {lang === "EN" ? "Verify your payment" : "ክፍያዎን ያረጋግጡ"}
+                  </p>
+                  <p className="verify-hint">
+                    {lang === "EN"
+                      ? "Send money to one of the accounts below, then enter your Transaction Reference ID (e.g. DLL7VB5QOF)."
+                      : "ከታች ካሉት አካውንቶች ወደ አንዱ ገንዘብ ይላኩ፣ በመቀጠል የትራንዛክሽን ማጣቀሻ ID-ዎን ያስገቡ (ለምሳሌ DLL7VB5QOF)።"}
+                  </p>
+                  <div className="verify-accounts">
+                    <div className="verify-account">
+                      <span className="verify-account-label">
+                        {lang === "EN" ? "Telebirr" : "ቴሌብር"}
+                      </span>
+                      <span className="verify-account-value">
+                        {process.env.NEXT_PUBLIC_TELEBIRR_ACCOUNT ?? "0912345678"}
+                      </span>
+                    </div>
+                    <div className="verify-account">
+                      <span className="verify-account-label">
+                        {lang === "EN" ? "CBE" : "የኢትዮጵያ ባንክ"}
+                      </span>
+                      <span className="verify-account-value">
+                        {process.env.NEXT_PUBLIC_CBE_ACCOUNT ?? "1000876543218"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="verify-field">
+                    <label htmlFor="transaction-reference">
+                      <span>
+                        {lang === "EN" ? "Transaction Reference ID" : "የትራንዛክሽን መለያ ቁጥር"}
+                      </span>
+                    </label>
+                    <input
+                      id="transaction-reference"
+                      required
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      value={transactionRef}
+                      onChange={(e) => setTransactionRef(e.target.value.toUpperCase())}
+                      placeholder="DLL7VB5QOF"
+                      maxLength={20}
+                    />
+                    <div className="verify-bank-select">
+                      <label htmlFor="payment-method">
+                        <span>{lang === "EN" ? "Payment method" : "የክፍያ አማራጭ"}</span>
+                      </label>
+                      <select
+                        id="payment-method"
+                        value={selectedBank}
+                        onChange={(e) => setSelectedBank(e.target.value as "telebirr" | "cbe")}
+                      >
+                        <option value="telebirr">{lang === "EN" ? "Telebirr" : "ቴሌብር"}</option>
+                        <option value="cbe">{lang === "EN" ? "CBE" : "የኢትዮጵያ ባንክ"}</option>
+                      </select>
+                    </div>
+                  </div>
+                  {verifyError ? (
+                    <p role="alert" className="verify-alert error">{verifyError}</p>
+                  ) : null}
                   <button
-                    className="close-button"
-                    onClick={closeBooking}
-                    aria-label="Close"
+                    type="button"
+                    className="primary-button"
+                    onClick={() => {
+                      if (!pendingBooking?.bookingId) return;
+                      verifyPayment(selectedBank, transactionRef);
+                    }}
+                    disabled={!transactionRef.trim()}
                   >
-                    ×
+                    {lang === "EN" ? "Verify Payment" : "ክፍያውን ያረጋግጡ"}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => setPaymentStep("idle")}
+                  >
+                    {lang === "EN" ? "Change details" : "ዝርዝሮችን ቀይር"}
                   </button>
                 </div>
-
-                    <div className="booking-summary">
-                      <span>
-                        {selectedVehicle.type === "BUS"
-                          ? "Regional Bus"
-                          : "Minibus"}{" "}
-                        · {selectedVehicle.plateNumber}
-                      </span>
-                      <strong>
-                        {formatTime(selectedTrip.launchHour, selectedTrip.launchMinute)}{" "}
-                        {selectedTrip.periodLabel}
-                      </strong>
-                    </div>
-                    <div className="quantity-row">
-                      <div>
-                        <strong>
-                          {lang === "EN" ? "Passengers" : "ተሳፋሪዎች"}
-                        </strong>
-                        <span>
-                          {lang === "EN"
-                            ? "Maximum 4 per phone"
-                            : "ከአንድ ስልክ ቢበዛ 4"}
-                        </span>
-                      </div>
-                      <div className="stepper">
-                        <button onClick={() => changeQty(qty - 1)}>−</button>
-                        <strong>{qty}</strong>
-                        <button onClick={() => changeQty(qty + 1)}>+</button>
-                      </div>
-                    </div>
-                    <div className="form-fields">
-                      {names.map((name, i) => (
-                        <label key={i}>
-                          <span>
-                            {i === 0
-                              ? lang === "EN"
-                                ? "Primary passenger"
-                                : "ዋናው ተሳፋሪ"
-                              : `${lang === "EN" ? "Passenger" : "ተሳፋሪ"} ${i + 1}`}
-                          </span>
-                          <input
-                            required
-                            value={name}
-                            onChange={(e) =>
-                              setNames((prev) =>
-                                prev.map((v, idx) => (idx === i ? e.target.value : v))
-                              )
-                            }
-                            placeholder={
-                              lang === "EN" ? "Full name" : "ሙሉ ስም"
-                            }
-                          />
-                        </label>
-                      ))}
-                      <label>
-                        <span>
-                          {lang === "EN" ? "Phone number" : "ስልክ ቁጥር"}
-                        </span>
-                        <input
-                          required
-                          type="tel"
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
-                          placeholder="+251 9…"
-                          inputMode="tel"
-                        />
-                      </label>
-                    </div>
-                    {paymentStep === "idle" ? (
-                      <>
-                        {bookingError ? <p role="alert" className="login-error">{bookingError}</p> : null}
-                        <div className="total-row">
-                          <span>{lang === "EN" ? "Total" : "ጠቅላላ"}</span>
-                          <strong>{selectedTrip.fareEtb * qty} ETB</strong>
-                        </div>
-                        <button
-                          className="primary-button"
-                          onClick={continueToPayment}
-                          disabled={isSubmittingBooking}
-                        >
-                          {isSubmittingBooking
-                            ? (lang === "EN" ? "Creating booking…" : "ቦታ በማስያዝ ላይ…")
-                            : (lang === "EN" ? "Continue to payment" : "ወደ ክፍያ ይቀጥሉ")}
-                        </button>
-                      </>
-                    ) : paymentStep === "verifying" ? (
-                      <div className="verify-loading">
-                        <div className="verify-spinner" aria-hidden="true" />
-                        <p>{lang === "EN" ? "Verifying your payment…" : "ክፍያዎን በማረጋገጥ ላይ…"}</p>
-                        <span className="verify-loading-hint">
-                          {lang === "EN"
-                            ? "Please keep this page open. Bank checks can take a couple of minutes — we keep trying for you."
-                            : "እባክዎ ገጹን አትዘግቱ። የባንክ ማረጋገጫ እስከ ሁለት ደቂቃ ሊወስድ ይችላል — እኛ መሞከራችንን እንቀጥላለን።"}
-                        </span>
-                      </div>
-                    ) : paymentStep === "success" ? (
-                      <div className="verify-result success" role="status">
-                        <div className="verify-result-mark">✓</div>
-                        <h3>{lang === "EN" ? "Payment confirmed" : "ክፍያው ተረጋግጧል"}</h3>
-                        <p>
-                          {lang === "EN"
-                            ? "Your seats are confirmed. Keep your booking ID for boarding."
-                            : "ቦታዎችዎ ተረጋግጠዋል። ለመሳፈር የቦታ ማስያዣ ቁጥርዎን ይያዙ።"}
-                        </p>
-                        {paymentResult?.amount != null && (
-                          <p>
-                            {lang === "EN" ? "Paid" : "የተከፈለ"}:{" "}
-                            <strong>{paymentResult.amount} ETB</strong>
-                            {paymentResult.payerName ? ` · ${paymentResult.payerName}` : ""}
-                          </p>
-                        )}
-                        {paymentResult?.bookingId && (
-                          <div className="verify-result-ref">
-                            {lang === "EN" ? "Booking ID" : "የቦታ ማስያዣ ቁጥር"}: {paymentResult.bookingId}
-                          </div>
-                        )}
-                        <button className="primary-button" onClick={viewConfirmedTicket}>
-                          {lang === "EN" ? "View my ticket" : "ትኬቴን ይመልከቱ"}
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="total-row">
-                          <span>{lang === "EN" ? "Total" : "ጠቅላላ"}</span>
-                          <strong>{selectedTrip.fareEtb * qty} ETB</strong>
-                        </div>
-                        <div className="verify-card">
-                          <p className="verify-eyebrow">
-                            {lang === "EN" ? "Verify your payment" : "ክፍያዎን ያረጋግጡ"}
-                          </p>
-                          <p className="verify-hint">
-                            {lang === "EN"
-                              ? "Send money to one of the accounts below, then enter your Transaction Reference ID (e.g. DLL7VB5QOF)."
-                              : "ከታች ካሉት አካውንቶች ወደ አንዱ ገንዘብ ይላኩ፣ በመቀጠል የትራንዛክሽን ማጣቀሻ ID-ዎን ያስገቡ (ለምሳሌ DLL7VB5QOF)።"}
-                          </p>
-                          <div className="verify-accounts">
-                            <div className="verify-account">
-                              <span className="verify-account-label">
-                                {lang === "EN" ? "Telebirr" : "ቴሌብር"}
-                              </span>
-                              <span className="verify-account-value">
-                                {process.env.NEXT_PUBLIC_TELEBIRR_ACCOUNT ?? "0912345678"}
-                              </span>
-                            </div>
-                            <div className="verify-account">
-                              <span className="verify-account-label">
-                                {lang === "EN" ? "CBE" : "የኢትዮጵያ ባንክ"}
-                              </span>
-                              <span className="verify-account-value">
-                                {process.env.NEXT_PUBLIC_CBE_ACCOUNT ?? "1000876543218"}
-                              </span>
-                            </div>
-                          </div>
-                          <div className="verify-field">
-                            <label>
-                              <span>
-                                {lang === "EN" ? "Transaction Reference ID" : "የትራንዛክሽን መለያ ቁጥር"}
-                              </span>
-                            </label>
-                            <input
-                              required
-                              autoCapitalize="characters"
-                              spellCheck={false}
-                              value={transactionRef}
-                              onChange={(e) => setTransactionRef(e.target.value.toUpperCase())}
-                              placeholder="DLL7VB5QOF"
-                              maxLength={20}
-                            />
-                            <div className="verify-bank-select">
-                              <label>
-                                <span>{lang === "EN" ? "Payment method" : "የክፍያ አማራጭ"}</span>
-                              </label>
-                              <select value={selectedBank} onChange={(e) => setSelectedBank(e.target.value as "telebirr" | "cbe")}>
-                                <option value="telebirr">{lang === "EN" ? "Telebirr" : "ቴሌብር"}</option>
-                                <option value="cbe">{lang === "EN" ? "CBE" : "የኢትዮጵያ ባንክ"}</option>
-                              </select>
-                            </div>
-                          </div>
-                          {verifyError ? (
-                            <p role="alert" className="verify-alert error">{verifyError}</p>
-                          ) : null}
-                          <button
-                            className="primary-button"
-                            onClick={() => {
-                              if (!pendingBooking?.bookingId) return;
-                              verifyPayment(selectedBank, transactionRef);
-                            }}
-                            disabled={!transactionRef.trim()}
-                          >
-                            {lang === "EN" ? "Verify Payment" : "ክፍያውን ያረጋግጡ"}
-                          </button>
-                          <button
-                            className="secondary-button"
-                            onClick={() => setPaymentStep("idle")}
-                          >
-                            {lang === "EN" ? "Change details" : "ዝርዝሮችን ቀይር"}
-                          </button>
-                        </div>
-                      </>
-                    )}
-            </>
+              </>
+            )}
           </aside>
         </div>
       )}
