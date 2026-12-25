@@ -28,6 +28,7 @@ type AuditEntry = {
   reason: string | null;
   created_at: string;
   day_bucket: "today" | "yesterday";
+  route_ref: string | null;
 };
 
 function auditDayLabel(entry: AuditEntry): string {
@@ -49,9 +50,14 @@ export default function SuperAdminPage() {
 
   const [apiAudit, setApiAudit] = useState<AuditEntry[]>([]);
   const [showAllAudit, setShowAllAudit] = useState(false);
-  const visibleAudit = showAllAudit ? apiAudit : apiAudit.slice(0, 5);
+  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
   const [auditError, setAuditError] = useState("");
   const [loadingAudit, setLoadingAudit] = useState(false);
+
+  useEffect(() => {
+    setSelectedRouteId(null);
+    setShowAllAudit(false);
+  }, [session?.terminalId]);
 
   useRouteCatalog();
   const staff = useStaffSession();
@@ -101,9 +107,25 @@ export default function SuperAdminPage() {
   if (!session) return null;
 
   const terminalName = catalogTerminalName(session.terminalId);
-  const terminalRoutes = catalogRoutesForOrigin(session.terminalId);
+  const terminalRoutes = catalogRoutesForOrigin(session.terminalId)
+    .slice()
+    .sort((a, b) => a.destination.localeCompare(b.destination));
   const todayActions = apiAudit.filter((entry) => entry.day_bucket === "today");
   const yesterdayActions = apiAudit.filter((entry) => entry.day_bucket === "yesterday");
+  const selectedRoute =
+    terminalRoutes.find((route) => route.routeId === selectedRouteId) ?? null;
+  const selectedRouteAudit = selectedRoute
+    ? apiAudit.filter((entry) => entry.route_ref === selectedRoute.routeId)
+    : [];
+  const selectedTodayActions = selectedRouteAudit.filter(
+    (entry) => entry.day_bucket === "today"
+  );
+  const selectedYesterdayActions = selectedRouteAudit.filter(
+    (entry) => entry.day_bucket === "yesterday"
+  );
+  const visibleAudit = showAllAudit
+    ? selectedRouteAudit
+    : selectedRouteAudit.slice(0, 5);
 
   return (
     <main className="portal">
@@ -152,67 +174,124 @@ export default function SuperAdminPage() {
 
         <section className="panel" style={{ marginTop: 16 }}>
           <div className="panel-head-row">
-            <h2>Manage {terminalName} routes</h2>
-            <span className="status-pill">{terminalRoutes.length} routes</span>
+            <h2>
+              {selectedRoute
+                ? `${selectedRoute.name} admin activity`
+                : `Manage ${terminalName} routes`}
+            </h2>
+            <span className="status-pill">
+              {selectedRoute
+                ? `${selectedTodayActions.length} today · ${selectedYesterdayActions.length} yesterday`
+                : `${terminalRoutes.length} routes`}
+            </span>
           </div>
-          <p style={{ color: "#697188", fontSize: 12 }}>
-            Open a route dashboard to manage its queue and departures. Any change is recorded in this terminal&apos;s activity log.
-          </p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
-            {terminalRoutes.map((route) => (
-              <div
-                key={route.routeId}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 10,
-                  padding: 12,
-                  border: "1px solid #e1e5ed",
-                  borderRadius: 8,
-                }}
-              >
-                <strong style={{ fontSize: 12 }}>{route.name}</strong>
-                <Link className="primary-small" href={`/admin/${route.routeId}`}>Manage</Link>
+
+          {selectedRoute ? (
+            <>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+                <button
+                  type="button"
+                  className="primary-small"
+                  onClick={() => {
+                    setSelectedRouteId(null);
+                    setShowAllAudit(false);
+                  }}
+                >
+                  ← All routes
+                </button>
+                <Link className="primary-small" href={`/admin/${selectedRoute.routeId}`}>
+                  Manage route
+                </Link>
               </div>
-            ))}
-          </div>
+
+              {auditError ? (
+                <p className="empty-state" role="alert">{auditError}</p>
+              ) : loadingAudit ? (
+                <p className="empty-state" role="status">Loading activity...</p>
+              ) : selectedRouteAudit.length ? (
+                <div className="audit-list">
+                  {visibleAudit.map((entry) => (
+                    <div className="audit-row" key={entry.audit_id}>
+                      <i />
+                      <div>
+                        <strong style={{ fontSize: 12 }}>{entry.action}</strong>
+                        <span style={{ fontSize: 10, color: "#9299a7" }}>
+                          {auditDayLabel(entry)} · {formatTimeFromIso(entry.created_at)} ·{" "}
+                          {entry.entity ?? "—"} · {entry.actor_label}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="empty-state">
+                  No recorded admin activity for this route today or yesterday.
+                </p>
+              )}
+
+              {selectedRouteAudit.length > 5 && (
+                <button className="primary-small" onClick={() => setShowAllAudit((v) => !v)}>
+                  {showAllAudit ? "Show less" : `View all (${selectedRouteAudit.length})`}
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <p style={{ color: "#697188", fontSize: 12 }}>
+                Select a route to view its admin activity. Open a route dashboard to manage its
+                queue and departures. Any change is recorded in this terminal&apos;s activity log.
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
+                {terminalRoutes.map((route) => {
+                  const actionCount = apiAudit.filter(
+                    (entry) => entry.route_ref === route.routeId
+                  ).length;
+                  return (
+                    <div
+                      key={route.routeId}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        padding: 12,
+                        border: "1px solid #e1e5ed",
+                        borderRadius: 8,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedRouteId(route.routeId);
+                          setShowAllAudit(false);
+                        }}
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          border: 0,
+                          background: "none",
+                          padding: 0,
+                          textAlign: "left",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <strong style={{ display: "block", fontSize: 12 }}>{route.name}</strong>
+                        <small style={{ display: "block", color: "#697188", fontSize: 10, marginTop: 4 }}>
+                          {actionCount} activity action{actionCount === 1 ? "" : "s"} today/yesterday
+                        </small>
+                      </button>
+                      <Link className="primary-small" href={`/admin/${route.routeId}`}>
+                        Manage
+                      </Link>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </section>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginTop: 16, alignItems: "start" }}>
-          <section className="panel">
-            <div className="panel-head-row">
-              <h2>{terminalName} admin activity</h2>
-              <span className="status-pill">{todayActions.length} today · {yesterdayActions.length} yesterday</span>
-            </div>
-            {auditError ? (
-              <p className="empty-state" role="alert">{auditError}</p>
-            ) : loadingAudit ? (
-              <p className="empty-state" role="status">Loading activity...</p>
-            ) : apiAudit.length ? (
-              <div className="audit-list">
-                {visibleAudit.map((entry) => (
-                  <div className="audit-row" key={entry.audit_id}>
-                    <i />
-                    <div>
-                      <strong style={{ fontSize: 12 }}>{entry.action}</strong>
-                      <span style={{ fontSize: 10, color: "#9299a7" }}>
-                        {auditDayLabel(entry)} · {formatTimeFromIso(entry.created_at)} ·{" "}
-                        {entry.entity ?? "—"} · {entry.actor_label}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="empty-state">No recorded actions for this terminal today or yesterday.</p>
-            )}
-            {apiAudit.length > 5 && (
-              <button className="primary-small" onClick={() => setShowAllAudit((v) => !v)}>
-                {showAllAudit ? "Show less" : "View all"}
-              </button>
-            )}
-          </section>
+        <div style={{ marginTop: 16 }}>
           <SupportCenter mode="SUPER_ADMIN" terminalId={session.terminalId} />
         </div>
       </div>
