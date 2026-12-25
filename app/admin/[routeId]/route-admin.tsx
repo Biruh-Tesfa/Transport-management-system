@@ -466,7 +466,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
             <span><strong>Menaheriya</strong><small>{route.name} {superAdminAccess ? "Super-admin" : "Admin"}</small></span>
           </Link>
           <nav className="primary-nav" aria-label="Main navigation">
-            <Link className="nav-link" href="/passanger">Passenger view</Link>
+            <Link className="nav-link" href={superAdminAccess ? "/" : "/passanger"}>Passenger view</Link>
             <Link className="nav-link active" href="/admin">My dashboard</Link>
           </nav>
           <div className="header-actions">

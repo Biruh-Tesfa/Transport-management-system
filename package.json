@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test lib/server/time.test.ts lib/service-day.test.ts"
+    "test": "node --experimental-strip-types --test lib/server/time.test.ts lib/service-day.test.ts lib/rollover-handoff.test.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.15.3",

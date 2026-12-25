@@ -46,6 +46,7 @@ import {
   writeDemoState,
 } from "@/lib/demo-storage";
 import { getEthiopiaServiceDateString } from "@/lib/service-day";
+import { resolveRolloverHandoffRoute } from "@/lib/rollover-handoff";
 
 // ─── Extended types ─────────────────────────────────────────────────────────
 
@@ -332,7 +333,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }))
         );
         setAudit(createInitialAudit());
-        const currentServiceDate = getEthiopiaServiceDate(new Date());
+        const currentServiceDate = getEthiopiaServiceDateString(new Date());
         serviceDateRef.current = currentServiceDate;
         setServiceDate(currentServiceDate);
         setSupportThreads(createInitialSupportThreads());
@@ -397,28 +398,101 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setServiceDate(currentServiceDate);
     setTrips(promotedTrips);
 
-    // After the day ends, vehicles that completed today's trips return to their
-    // own route queue (end of the FIFO line) so they can be reassigned.
+    // After the day ends, vehicles that completed today's trips return to
+    // the reverse (parallel) terminal route queue. This uses the shared handoff
+    // policy so new routing rules apply in both the demo store and the database.
     if (expiredTrips.length > 0) {
+      const routes = catalogRoutes();
       setRouteQueues((previous) => {
         let next = previous;
+        const cloneQueues = () => {
+          if (next === previous) next = { ...previous };
+        };
+        const getQueue = (routeId: string) =>
+          (next === previous ? previous[routeId] : next[routeId]) ?? previous[routeId];
+
         for (const trip of expiredTrips) {
           if (!trip.vehicleId) continue;
-          const routeId = trip.routeId;
-          const queue =
-            (next === previous ? previous[routeId] : next[routeId]) ?? previous[routeId];
-          if (!queue) continue;
-          if (queue.statusByVehicleId[trip.vehicleId] === "MAINTENANCE") continue;
-          if (next === previous) next = { ...previous };
-          const currentQueue = next[routeId];
-          next[routeId] = {
-            ...currentQueue,
-            order: [...currentQueue.order.filter((id) => id !== trip.vehicleId), trip.vehicleId],
-            statusByVehicleId: {
-              ...currentQueue.statusByVehicleId,
-              [trip.vehicleId]: "WAITING",
-            },
-          };
+          const vehicleId = trip.vehicleId;
+          const sourceRouteId = trip.routeId;
+          const sourceQueue = getQueue(sourceRouteId);
+          if (!sourceQueue) continue;
+
+          const sourceStatus = sourceQueue.statusByVehicleId[vehicleId];
+          if (sourceStatus === "MAINTENANCE") continue;
+
+          const handoffRoute = resolveRolloverHandoffRoute(sourceRouteId, routes);
+          const resolvedTargetId = handoffRoute?.routeId ?? sourceRouteId;
+          const targetRouteId =
+            resolvedTargetId !== sourceRouteId && !getQueue(resolvedTargetId)
+              ? sourceRouteId
+              : resolvedTargetId;
+          const targetQueue = getQueue(targetRouteId);
+          if (!targetQueue) continue;
+
+          const targetStatus = targetQueue.statusByVehicleId[vehicleId];
+
+          if (targetRouteId !== sourceRouteId && targetStatus === "MAINTENANCE") {
+            // Preserve maintenance at the destination route and only release
+            // the expired source assignment.
+            if (sourceStatus === "ASSIGNED" || sourceStatus === "WAITING") {
+              cloneQueues();
+              const currentSource = next[sourceRouteId];
+              next[sourceRouteId] = {
+                ...currentSource,
+                order: currentSource.order.filter((id) => id !== vehicleId),
+                statusByVehicleId: {
+                  ...currentSource.statusByVehicleId,
+                  [vehicleId]: "OFF_QUEUE",
+                },
+              };
+            }
+            continue;
+          }
+
+          if (targetRouteId === sourceRouteId) {
+            if (sourceStatus === "WAITING") continue;
+            cloneQueues();
+            const currentQueue = next[sourceRouteId];
+            next[sourceRouteId] = {
+              ...currentQueue,
+              order: [...currentQueue.order.filter((id) => id !== vehicleId), vehicleId],
+              statusByVehicleId: {
+                ...currentQueue.statusByVehicleId,
+                [vehicleId]: "WAITING",
+              },
+            };
+            continue;
+          }
+
+          // Release the expired assignment from the source route queue.
+          if (sourceStatus === "ASSIGNED" || sourceStatus === "WAITING") {
+            cloneQueues();
+            const currentSource = next[sourceRouteId];
+            next[sourceRouteId] = {
+              ...currentSource,
+              order: currentSource.order.filter((id) => id !== vehicleId),
+              statusByVehicleId: {
+                ...currentSource.statusByVehicleId,
+                [vehicleId]: "OFF_QUEUE",
+              },
+            };
+          }
+
+          // Preserve an existing WAITING or active ASSIGNED row on the
+          // destination route; otherwise append to its waiting line.
+          if (targetStatus !== "WAITING" && targetStatus !== "ASSIGNED") {
+            cloneQueues();
+            const currentTarget = next[targetRouteId];
+            next[targetRouteId] = {
+              ...currentTarget,
+              order: [...currentTarget.order.filter((id) => id !== vehicleId), vehicleId],
+              statusByVehicleId: {
+                ...currentTarget.statusByVehicleId,
+                [vehicleId]: "WAITING",
+              },
+            };
+          }
         }
         return next;
       });

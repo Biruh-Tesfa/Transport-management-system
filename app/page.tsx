@@ -220,6 +220,8 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
 }
 
 const emptySubscribe = () => () => {};
+const getHydratedClientSnapshot = () => true;
+const getHydratedServerSnapshot = () => false;
 const formatDayLabel = (date: Date) =>
   date.toLocaleDateString("en-ET", {
     timeZone: "Africa/Addis_Ababa",
@@ -236,6 +238,11 @@ export default function Home({
   mode?: "passenger" | "admin-passenger";
 } = {}) {
   const router = useRouter();
+  const hydrated = useSyncExternalStore(
+    emptySubscribe,
+    getHydratedClientSnapshot,
+    getHydratedServerSnapshot
+  );
   const storedAdminSession = useDemoAdminSession();
   const adminSession = mode === "admin-passenger" ? storedAdminSession : null;
   const catalog = useRouteCatalog();
@@ -246,10 +253,13 @@ export default function Home({
   const originTerminals = catalogOriginTerminals();
 
   useEffect(() => {
+    // Wait for hydration so the browser session has been read before deciding
+    // the staff session is missing (the server snapshot is always null).
+    if (!hydrated) return;
     if (mode === "admin-passenger" && !storedAdminSession) {
       router.replace("/sign-in");
     }
-  }, [mode, router, storedAdminSession]);
+  }, [hydrated, mode, router, storedAdminSession]);
   const [lang, setLang] = useState<Lang>("EN");
   const [travelDay, setTravelDay] = useState<"today" | "tomorrow">("today");
   const [passengerOrigin, setPassengerOrigin] = useState("BAHIRDAR");
@@ -660,7 +670,7 @@ export default function Home({
     });
   };
 
-  if (mode === "admin-passenger" && !storedAdminSession) {
+  if (mode === "admin-passenger" && (!hydrated || !storedAdminSession)) {
     return (
       <main className="auth-screen">
         <p role="status">Checking staff session...</p>

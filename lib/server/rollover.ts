@@ -2,6 +2,10 @@ import "server-only";
 import type { Pool, PoolClient } from "pg";
 import { writeAudit } from "@/lib/server/audit";
 import { ROLLOVER_HOUR_EAT } from "@/lib/service-day";
+import {
+  resolveRolloverHandoffRoute,
+  type RolloverHandoffRoute,
+} from "@/lib/rollover-handoff";
 
 /**
  * SQL CTE defining `service_day(service_date)` in Africa/Addis_Ababa.
@@ -27,39 +31,35 @@ type ExpiredTripRow = {
   destination_terminal_id: string;
 };
 
-async function ensureWaitingAtEnd(
+type RouteRow = {
+  route_id: string;
+  corridor_id: string;
+  origin_terminal_id: string;
+  destination_terminal_id: string;
+};
+
+type QueueStatus = "WAITING" | "ASSIGNED" | "MAINTENANCE" | "OFF_QUEUE";
+
+async function getQueueStatusForUpdate(
   client: PoolClient,
   routeId: string,
   vehicleId: string
-): Promise<void> {
-  // Lock existing queue row for this vehicle/route pair if present.
-  const existing = await client.query<{ status: string }>(
+): Promise<QueueStatus | null> {
+  const result = await client.query<{ status: QueueStatus }>(
     `SELECT status FROM vehicle_queue
      WHERE route_id = $1 AND vehicle_id = $2
      FOR UPDATE`,
     [routeId, vehicleId]
   );
+  return result.rows[0]?.status ?? null;
+}
 
-  if ((existing.rowCount ?? 0) > 0) {
-    const status = existing.rows[0].status;
-    if (status === "WAITING" || status === "MAINTENANCE") return;
-    // ASSIGNED/OFF_QUEUE -> re-queue at end as WAITING.
-    const max = await client.query<{ max_pos: number | null }>(
-      `SELECT MAX(queue_position) AS max_pos
-       FROM vehicle_queue
-       WHERE route_id = $1 AND status = 'WAITING'`,
-      [routeId]
-    );
-    const nextPos = (max.rows[0].max_pos ?? 0) + 1;
-    await client.query(
-      `UPDATE vehicle_queue
-       SET status = 'WAITING', queue_position = $1, updated_at = NOW(), joined_at = COALESCE(joined_at, NOW())
-       WHERE route_id = $2 AND vehicle_id = $3`,
-      [nextPos, routeId, vehicleId]
-    );
-    return;
-  }
-
+async function appendWaitingAtEnd(
+  client: PoolClient,
+  routeId: string,
+  vehicleId: string,
+  existingStatus: QueueStatus | null
+): Promise<void> {
   const max = await client.query<{ max_pos: number | null }>(
     `SELECT MAX(queue_position) AS max_pos
      FROM vehicle_queue
@@ -67,10 +67,34 @@ async function ensureWaitingAtEnd(
     [routeId]
   );
   const nextPos = (max.rows[0].max_pos ?? 0) + 1;
+
+  if (existingStatus === null) {
+    await client.query(
+      `INSERT INTO vehicle_queue (route_id, vehicle_id, queue_position, status, joined_at, updated_at)
+       VALUES ($1, $2, $3, 'WAITING', NOW(), NOW())`,
+      [routeId, vehicleId, nextPos]
+    );
+    return;
+  }
+
   await client.query(
-    `INSERT INTO vehicle_queue (route_id, vehicle_id, queue_position, status, joined_at, updated_at)
-     VALUES ($1, $2, $3, 'WAITING', NOW(), NOW())`,
-    [routeId, vehicleId, nextPos]
+    `UPDATE vehicle_queue
+     SET status = 'WAITING', queue_position = $1, updated_at = NOW(), joined_at = COALESCE(joined_at, NOW())
+     WHERE route_id = $2 AND vehicle_id = $3`,
+    [nextPos, routeId, vehicleId]
+  );
+}
+
+async function releaseQueueRow(
+  client: PoolClient,
+  routeId: string,
+  vehicleId: string
+): Promise<void> {
+  await client.query(
+    `UPDATE vehicle_queue
+     SET status = 'OFF_QUEUE', queue_position = 0, updated_at = NOW()
+     WHERE route_id = $1 AND vehicle_id = $2 AND status IN ('ASSIGNED', 'WAITING')`,
+    [routeId, vehicleId]
   );
 }
 
@@ -80,12 +104,15 @@ async function ensureWaitingAtEnd(
  * What it does (idempotent per terminal/day):
  * - Finds trips whose local departure date is before the current service day's "today"
  *   (i.e. expired "today" trips after the 6:00 AM EAT rollover).
- * - Returns each expired trip's assigned vehicle to the end of its own route queue so
- *   it can be reassigned. A vehicle on MAINTENANCE stays on MAINTENANCE.
+ * - Returns each expired trip's assigned vehicle to the reverse (parallel) terminal
+ *   route queue: the same corridor with origin/destination swapped. If no reverse
+ *   route exists, the vehicle is re-queued on its source route. A vehicle on
+ *   MAINTENANCE stays on MAINTENANCE, and an active ASSIGNED row on the destination
+ *   route is never overwritten.
  * - Marks those expired trips as DEPARTED so they are not reprocessed.
  *
- * This is generic over routes/terminals: it only uses each trip's own route and its
- * vehicle, so newly added routes are handled without any extra configuration.
+ * Handoff routing is resolved by lib/rollover-handoff.ts, which holds an ordered
+ * list of rules so new handoff policies can be added without changing this job.
  */
 export async function runDailyRollover(db: Pool): Promise<void> {
   const client = await db.connect();
@@ -156,29 +183,85 @@ export async function runDailyRollover(db: Pool): Promise<void> {
       [serviceDate]
     );
 
-    // Return each expired trip's vehicle to the end of its own route queue so it
-    // becomes available for reassignment. Works for any route: it only needs the
-    // trip's own route and assigned vehicle.
+    // Load the route graph so each expired vehicle can be handed off to the
+    // reverse/parallel terminal route queue.
+    const routeResult = await client.query<RouteRow>(
+      `SELECT route_id, corridor_id, origin_terminal_id, destination_terminal_id
+       FROM routes`
+    );
+    const routes: RolloverHandoffRoute[] = routeResult.rows.map((row) => ({
+      routeId: row.route_id,
+      corridorId: row.corridor_id,
+      originTerminalId: row.origin_terminal_id,
+      destinationTerminalId: row.destination_terminal_id,
+    }));
+
+    // Group by vehicle; if somehow multiple expired trips exist, process once.
     const vehiclesSeen = new Set<string>();
     for (const trip of expired.rows) {
       if (vehiclesSeen.has(trip.vehicle_id)) continue;
       vehiclesSeen.add(trip.vehicle_id);
 
-      // ensureWaitingAtEnd re-queues an ASSIGNED/OFF_QUEUE row at the FIFO end and
-      // leaves MAINTENANCE vehicles untouched.
-      await ensureWaitingAtEnd(client, trip.route_id, trip.vehicle_id);
+      const sourceRouteId = trip.route_id;
+      const handoffRoute = resolveRolloverHandoffRoute(sourceRouteId, routes);
+      const targetRouteId = handoffRoute?.routeId ?? sourceRouteId;
+      const movingRoutes = targetRouteId !== sourceRouteId;
+
+      const sourceStatus = await getQueueStatusForUpdate(
+        client,
+        sourceRouteId,
+        trip.vehicle_id
+      );
+      const targetStatus = movingRoutes
+        ? await getQueueStatusForUpdate(client, targetRouteId, trip.vehicle_id)
+        : sourceStatus;
+
+      // Never auto-queue a vehicle that is under maintenance. If maintenance is
+      // already recorded on the destination route, keep it there and only clear
+      // the expired source assignment.
+      if (sourceStatus === "MAINTENANCE" || targetStatus === "MAINTENANCE") {
+        if (movingRoutes && sourceStatus !== "MAINTENANCE") {
+          await releaseQueueRow(client, sourceRouteId, trip.vehicle_id);
+        }
+        continue;
+      }
+
+      let finalStatus: QueueStatus | null = sourceStatus;
+
+      if (!movingRoutes) {
+        if (sourceStatus !== "WAITING") {
+          await appendWaitingAtEnd(client, sourceRouteId, trip.vehicle_id, sourceStatus);
+          finalStatus = "WAITING";
+        }
+      } else {
+        // Release the expired assignment from the source route queue.
+        if (sourceStatus === "ASSIGNED" || sourceStatus === "WAITING") {
+          await releaseQueueRow(client, sourceRouteId, trip.vehicle_id);
+        }
+
+        // Preserve an existing WAITING or active ASSIGNED row on the reverse
+        // route; otherwise append the vehicle to the end of its waiting line.
+        if (targetStatus !== "WAITING" && targetStatus !== "ASSIGNED") {
+          await appendWaitingAtEnd(client, targetRouteId, trip.vehicle_id, targetStatus);
+          finalStatus = "WAITING";
+        } else {
+          finalStatus = targetStatus;
+        }
+      }
 
       await writeAudit({
         client,
         terminalId: trip.destination_terminal_id,
         actorLabel: "System rollover",
-        action: "ROLLOVER_QUEUE_RELEASE",
+        action: movingRoutes ? "ROLLOVER_QUEUE_TO_PARALLEL" : "ROLLOVER_QUEUE_RELEASE",
         entity: "vehicles",
         entityId: trip.vehicle_id,
-        routeId: trip.route_id,
-        before: { routeId: trip.route_id, status: "ASSIGNED" },
-        after: { routeId: trip.route_id, status: "WAITING", serviceDate },
-        reason: "Rollover returned the expired trip's vehicle to its route queue",
+        routeId: targetRouteId,
+        before: { routeId: sourceRouteId, status: sourceStatus ?? "NONE" },
+        after: { routeId: targetRouteId, status: finalStatus ?? "NONE", serviceDate },
+        reason: movingRoutes
+          ? "Rollover moved the expired trip's vehicle to the reverse/parallel terminal queue"
+          : "Rollover returned the expired trip's vehicle to its route queue",
       });
     }
 
