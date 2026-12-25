@@ -105,7 +105,7 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
 
   // Translations
   const t = {
-    helpComplaints: lang === "አማ" ? "እርዳታ እና ቅሬታዎች" : "Help & complaints",
+    helpComplaints: lang === "አማ" ? "ቅሬታ" : "Complaint",
     terminalSupport: lang === "አማ" ? "የተርሚናል ድጋፍ" : "Terminal support",
     closeSupport: lang === "አማ" ? "ድጋፉን ዝጋ" : "Close support",
     terminal: lang === "አማ" ? "ተርሚናል" : "terminal",
