@@ -1077,9 +1077,9 @@ export default function Home({
                   </strong>
                   <p className="mt-1 text-xs leading-relaxed text-foreground/80">
                     {pendingStale
-                      ? lang === "EN"
-                        ? "Your booking lock expired. Update your details and continue to get a new one."
-                        : "የቦታ ማስያዣ ጊዜዎ አልፏል። መረጃዎን አዘምነው አዲስ ለማግኘት ይቀጥሉ።"
+                        ? lang === "EN"
+                          ? "Your booking lock expired. Continue to pay to get a new one."
+                          : "የቦታ ማስያዣ ጊዜዎ አልፏል። ለመክፈል ይቀጥሉ አዲስ ለማግኘት።"
                       : `${pendingBooking.routeName} · ${pendingBooking.departureLabel} · ${pendingBooking.totalEtb} ETB`}
                   </p>
                 </div>
@@ -1096,9 +1096,9 @@ export default function Home({
                     }
                   }}
                 >
-                  {pendingStale
-                    ? lang === "EN" ? "Start again" : "እንደገና ጀምር"
-                    : lang === "EN" ? "Continue payment" : "ክፍያውን ቀጥል"}
+                    {pendingStale
+                      ? lang === "EN" ? "Continue payment" : "ክፍያውን ቀጥል"
+                      : lang === "EN" ? "Continue payment" : "ክፍያውን ቀጥል"}
                 </button>
               </div>
             </div>
