@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type AdminTrip, type AdminVehicle } from "@/lib/store";
 import { formatTime, type VehicleType } from "@/lib/data";
+import { getDefaultDepartureHour, getEthiopiaTravelDate } from "@/lib/service-day";
 import { catalogGetRoute, catalogGetRouteBetween, catalogTerminalName, useRouteCatalog } from "@/lib/route-catalog";
 import type { TripStatus } from "@/lib/data";
 import DemoLogoutButton from "@/app/components/demo-logout-button";
@@ -51,45 +52,6 @@ function periodFor(h: number): string {
   if (h >= 12 && h <= 17) return "ቀን";
   if (h >= 18 && h <= 21) return "ማታ";
   return "ሌሊት";
-}
-
-function ethiopiaDateParts(now: Date) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Africa/Addis_Ababa",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(now);
-  const getPart = (type: Intl.DateTimeFormatPartTypes) => {
-    const value = parts.find((part) => part.type === type)?.value;
-    if (!value) throw new Error(`Could not determine Ethiopia ${type}.`);
-    return Number(value);
-  };
-  return {
-    year: getPart("year"),
-    month: getPart("month"),
-    day: getPart("day"),
-    hour: getPart("hour"),
-  };
-}
-
-function travelDate(day: "today" | "tomorrow", now: Date): Date {
-  const local = ethiopiaDateParts(now);
-  const date = new Date(Date.UTC(local.year, local.month - 1, local.day));
-  // Roll over at 6:00 PM (18:00) Ethiopia local time.
-  if (local.hour < 18) date.setUTCDate(date.getUTCDate() - 1);
-  date.setUTCDate(date.getUTCDate() + 1 + (day === "tomorrow" ? 1 : 0));
-  return date;
-}
-
-function defaultDepartureHour(day: "today" | "tomorrow"): number | null {
-  const now = new Date();
-  const local = ethiopiaDateParts(now);
-  const calendarDate = Date.UTC(local.year, local.month - 1, local.day);
-  if (travelDate(day, now).getTime() > calendarDate) return 6;
-  return local.hour < 23 ? local.hour + 1 : null;
 }
 
 type AdminDashboardData = {
@@ -386,7 +348,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
     if (isNaN(h) || h < 0 || h > 23 || isNaN(m) || m < 0 || m > 59) { showErr("Enter a valid time."); return; }
     try {
       const now = new Date();
-      const localDate = travelDate(travelDay, now);
+      const localDate = getEthiopiaTravelDate(travelDay, now);
       const departure = new Date(Date.UTC(
         localDate.getUTCFullYear(),
         localDate.getUTCMonth(),
@@ -573,7 +535,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
             );
           })}
           <button className="primary-small" style={{ marginLeft:"auto" }} onClick={() => {
-            const hour = defaultDepartureHour(activeTab);
+            const hour = getDefaultDepartureHour(activeTab);
             if (hour === null) {
               showErr("No future departure hour remains today. Choose Tomorrow instead.");
               return;

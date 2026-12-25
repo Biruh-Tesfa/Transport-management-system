@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPostgresPool, resolveRouteId, resolveTerminalId } from "@/lib/server/db";
 import { writeAudit } from "@/lib/server/audit";
-import { runNoonRollover } from "@/lib/server/rollover";
+import { runDailyRollover } from "@/lib/server/rollover";
 
 /**
  * GET  /api/admin/queue/:routeId
@@ -34,9 +34,9 @@ export async function GET(
 ) {
   const { routeId } = await params;
   const db = getPostgresPool();
-  // Ensure the 6 PM service-day rollover has run so expired departures have
-  // returned their vehicles to the queue before the admin reads it.
-  await runNoonRollover(db);
+  // Ensure the 6:00 AM EAT (12:00 Ethiopian morning) service-day rollover has run
+  // so expired departures have returned their vehicles to the queue before reading.
+  await runDailyRollover(db);
   const resolvedRouteId = await resolveRouteId(db, routeId);
   if (!resolvedRouteId) {
     return NextResponse.json({ error: "Route not found." }, { status: 404 });

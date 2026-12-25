@@ -1,6 +1,24 @@
 import "server-only";
 import type { Pool, PoolClient } from "pg";
 import { writeAudit } from "@/lib/server/audit";
+import { ROLLOVER_HOUR_EAT } from "@/lib/service-day";
+
+/**
+ * SQL CTE defining `service_day(service_date)` in Africa/Addis_Ababa.
+ * The operational day rolls over at 6:00 AM EAT (12:00 Ethiopian Local Time / 03:00 UTC).
+ */
+export const ETHIOPIA_SERVICE_DAY_CTE = `
+  local_clock AS (
+    SELECT NOW() AT TIME ZONE 'Africa/Addis_Ababa' AS local_now
+  ),
+  service_day AS (
+    SELECT CASE
+      WHEN EXTRACT(HOUR FROM local_now) < ${ROLLOVER_HOUR_EAT} THEN local_now::date - 1
+      ELSE local_now::date
+    END AS service_date
+    FROM local_clock
+  )
+`;
 
 type ExpiredTripRow = {
   trip_id: string;
@@ -57,11 +75,11 @@ async function ensureWaitingAtEnd(
 }
 
 /**
- * Rolls service-day state at 6:00 PM (18:00) Africa/Addis_Ababa.
+ * Rolls service-day state at 6:00 AM EAT (12:00 Ethiopian Local Time / morning / ንጋት, 03:00 UTC).
  *
  * What it does (idempotent per terminal/day):
  * - Finds trips whose local departure date is before the current service day's "today"
- *   (i.e. expired "today" trips after the 6 PM rollover).
+ *   (i.e. expired "today" trips after the 6:00 AM EAT rollover).
  * - Returns each expired trip's assigned vehicle to the end of its own route queue so
  *   it can be reassigned. A vehicle on MAINTENANCE stays on MAINTENANCE.
  * - Marks those expired trips as DEPARTED so they are not reprocessed.
@@ -69,21 +87,16 @@ async function ensureWaitingAtEnd(
  * This is generic over routes/terminals: it only uses each trip's own route and its
  * vehicle, so newly added routes are handled without any extra configuration.
  */
-export async function runNoonRollover(db: Pool): Promise<void> {
+export async function runDailyRollover(db: Pool): Promise<void> {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
 
-    // Compute current service day in Ethiopia local time (rollover at 6:00 PM).
+    // Compute current service day in Ethiopia local time (rollover at 6:00 AM EAT / 12:00 LT).
     const clock = await client.query<{ service_date: string }>(
-      `WITH local_clock AS (
-         SELECT NOW() AT TIME ZONE 'Africa/Addis_Ababa' AS local_now
-       )
-       SELECT CASE
-         WHEN EXTRACT(HOUR FROM local_now) < 18 THEN (local_now::date - 1)::text
-         ELSE local_now::date::text
-       END AS service_date
-       FROM local_clock`
+      `WITH ${ETHIOPIA_SERVICE_DAY_CTE}
+       SELECT service_date::text AS service_date
+       FROM service_day`
     );
     const serviceDate = clock.rows[0]?.service_date;
     if (!serviceDate) {
@@ -130,27 +143,17 @@ export async function runNoonRollover(db: Pool): Promise<void> {
     }
 
     // Expired "today" trips: departures that belong to dates before the current service-day's "today"
-    // (service day "today" = service_date + 1). We only touch trips that are not cancelled.
+    // (service day "today" = service_date). We only touch trips that are not cancelled.
     const expired = await client.query<ExpiredTripRow>(
-      `WITH local_clock AS (
-         SELECT NOW() AT TIME ZONE 'Africa/Addis_Ababa' AS local_now
-       ),
-       service_day AS (
-         SELECT CASE
-           WHEN EXTRACT(HOUR FROM local_now) < 18 THEN local_now::date - 1
-           ELSE local_now::date
-         END AS service_date
-         FROM local_clock
-       )
-       SELECT t.trip_id, t.route_id, t.vehicle_id,
+      `SELECT t.trip_id, t.route_id, t.vehicle_id,
               r.destination_terminal_id
        FROM trip_schedules t
        JOIN routes r ON r.route_id = t.route_id
-       CROSS JOIN service_day d
        WHERE t.vehicle_id IS NOT NULL
          AND t.status NOT IN ('CANCELLED', 'DEPARTED')
-         AND (t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::date < (d.service_date + 1)
-       FOR UPDATE OF t`
+         AND (t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::date < $1::date
+       FOR UPDATE OF t`,
+      [serviceDate]
     );
 
     // Return each expired trip's vehicle to the end of its own route queue so it
@@ -182,21 +185,11 @@ export async function runNoonRollover(db: Pool): Promise<void> {
     // Mark expired trips as DEPARTED (they are past service day / completed by rollover).
     if (expired.rows.length > 0) {
       await client.query(
-        `WITH local_clock AS (
-           SELECT NOW() AT TIME ZONE 'Africa/Addis_Ababa' AS local_now
-         ),
-         service_day AS (
-           SELECT CASE
-             WHEN EXTRACT(HOUR FROM local_now) < 18 THEN local_now::date - 1
-             ELSE local_now::date
-           END AS service_date
-           FROM local_clock
-         )
-         UPDATE trip_schedules t
+        `UPDATE trip_schedules t
          SET status = 'DEPARTED', updated_at = NOW()
-         FROM service_day d
          WHERE t.status NOT IN ('CANCELLED', 'DEPARTED')
-           AND (t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::date < (d.service_date + 1)`
+           AND (t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::date < $1::date`,
+        [serviceDate]
       );
     }
 
@@ -220,3 +213,5 @@ export async function runNoonRollover(db: Pool): Promise<void> {
     client.release();
   }
 }
+
+export const runNoonRollover = runDailyRollover;

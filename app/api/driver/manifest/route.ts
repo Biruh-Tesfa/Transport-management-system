@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getPostgresPool } from "@/lib/server/db";
+import { ETHIOPIA_SERVICE_DAY_CTE } from "@/lib/server/rollover";
 
 type VehicleRow = {
   vehicle_id: string;
@@ -88,20 +89,11 @@ export async function GET(request: Request) {
     const vehicle = vehicleResult.rows[0];
 
     const tripsResult = await db.query<TripRow>(
-      `WITH local_clock AS (
-         SELECT NOW() AT TIME ZONE 'Africa/Addis_Ababa' AS local_now
-       ),
-       service_day AS (
-         SELECT CASE
-           WHEN EXTRACT(HOUR FROM local_now) < 18 THEN local_now::date - 1
-           ELSE local_now::date
-         END AS service_date
-         FROM local_clock
-       )
+      `WITH ${ETHIOPIA_SERVICE_DAY_CTE}
        SELECT t.trip_id,
               COALESCE(r.public_code, r.route_id::text) AS route_code,
               r.name AS route_name,
-              (t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::date = (d.service_date + 1) AS is_today,
+              (t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::date = d.service_date AS is_today,
               EXTRACT(HOUR FROM t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::integer AS launch_hour,
               EXTRACT(MINUTE FROM t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::integer AS launch_minute,
               t.fare_etb,
@@ -114,7 +106,7 @@ export async function GET(request: Request) {
        WHERE t.vehicle_id = $1
          AND t.status <> 'CANCELLED'
          AND (t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::date
-             IN (d.service_date + 1, d.service_date + 2)
+             IN (d.service_date, d.service_date + 1)
        ORDER BY t.departure_at`,
       [vehicle.vehicle_id]
     );

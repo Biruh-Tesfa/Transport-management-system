@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { formatTime, type TripSchedule, type VehicleType } from "@/lib/data";
+import { getEthiopiaTravelDate } from "@/lib/service-day";
 import {
   catalogOriginTerminals,
   catalogTerminalName,
@@ -220,9 +221,14 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
 
 const emptySubscribe = () => () => {};
 const formatDayLabel = (date: Date) =>
-  date.toLocaleDateString("en-ET", { weekday: "short", month: "short", day: "numeric" });
-const getTodayLabel = () => formatDayLabel(new Date());
-const getTomorrowLabel = () => formatDayLabel(new Date(Date.now() + 86400000));
+  date.toLocaleDateString("en-ET", {
+    timeZone: "Africa/Addis_Ababa",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+const getTodayLabel = () => formatDayLabel(getEthiopiaTravelDate("today"));
+const getTomorrowLabel = () => formatDayLabel(getEthiopiaTravelDate("tomorrow"));
 
 export default function Home({
   mode = "passenger",
@@ -1020,12 +1026,12 @@ export default function Home({
               <span>
                 <i /> {lang === "EN" ? "Terminal open" : "ተርሚናል ክፍት"}
               </span>
-              <strong>ማታ</strong>
+              <strong>ንጋት</strong>
             </div>
             <p>
               {lang === "EN"
-                ? "Booking window opens 6:00 PM EAT"
-                : "ቦታ ማስያዝ 6:00 ማታ ይጀምራል"}
+                ? "Booking window opens 6:00 AM EAT"
+                : "ቦታ ማስያዝ 12:00 ንጋት ይጀምራል"}
             </p>
             <div className="status-grid">
               <div>
@@ -1326,7 +1332,7 @@ export default function Home({
                           <div className="verify-field">
                             <label>
                               <span>
-                                {lang === "EN" ? "Transaction Reference ID" : "የትርክዛች መለያ ቁጥር"}
+                                {lang === "EN" ? "Transaction Reference ID" : "የትራንዛክሽን መለያ ቁጥር"}
                               </span>
                             </label>
                             <input

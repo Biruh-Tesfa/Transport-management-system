@@ -1,10 +1,10 @@
 /**
  * Bahirdar terminal seed data.
  * All times are stored as EAT (UTC+3) hour/minute offsets from midnight.
- * The booking window opens at 6:00 PM EAT (18:00) for the NEXT travel day.
+ * The booking window opens at 6:00 AM EAT (12:00 Ethiopian Local Time / 03:00 UTC) for the travel day.
  * Passengers see Today and Tomorrow as the only two travel day choices.
  *
- * At 6:00 PM EAT (18:00), tomorrow trips are promoted to today and expired today
+ * At 6:00 AM EAT (06:00 / 12:00 Ethiopian morning / ንጋት), tomorrow trips are promoted to today and expired today
  * trips are removed. Admins schedule and assign vehicles for tomorrow.
  * On day-one (first setup) the admin assigns BOTH days.
  */

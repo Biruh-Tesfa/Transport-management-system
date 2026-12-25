@@ -77,7 +77,7 @@ ON CONFLICT (terminal_id) DO NOTHING;
 -- Keep the display name and service-day rollover aligned with the rest of the
 -- app. Re-running this file applies these to rows that already exist.
 UPDATE terminals SET name = 'Gondar' WHERE code = 'GONDAR';
-UPDATE terminal_settings SET service_day_rollover_time = '18:00:00', updated_at = NOW();
+UPDATE terminal_settings SET service_day_rollover_time = '06:00:00', updated_at = NOW();
 
 -- Route-scoped audit trail: lets each route partition its own admin activity.
 ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS route_id UUID REFERENCES routes(route_id);

@@ -102,7 +102,7 @@ WITH service_clock AS (
 ),
 service_day AS (
   SELECT CASE
-    WHEN EXTRACT(HOUR FROM local_now) < 18 THEN local_now::date - 1
+    WHEN EXTRACT(HOUR FROM local_now) < 6 THEN local_now::date - 1
     ELSE local_now::date
   END AS service_date
   FROM service_clock
@@ -133,7 +133,7 @@ INSERT INTO trip_schedules (
   total_seats, remaining_seats, status, delay_minutes, auto_assigned
 )
 SELECT s.public_code, r.route_id, v.vehicle_id,
-       (d.service_date + 1 + s.day_offset
+       (d.service_date + s.day_offset
          + make_interval(hours => s.departure_hour, mins => s.departure_minute))
          AT TIME ZONE 'Africa/Addis_Ababa',
        s.fare, s.total_seats, s.remaining_seats, s.status::trip_status,

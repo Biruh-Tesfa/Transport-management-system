@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { type TripSchedule, type VehicleType } from "@/lib/data";
 import { getPostgresPool } from "@/lib/server/db";
 import { loadCatalog } from "@/lib/server/catalog";
-import { runNoonRollover } from "@/lib/server/rollover";
+import { ETHIOPIA_SERVICE_DAY_CTE, runDailyRollover } from "@/lib/server/rollover";
 
 type TripRow = {
   trip_id: string;
@@ -41,7 +41,7 @@ export async function GET(request: Request) {
 
   try {
     const db = getPostgresPool();
-    await runNoonRollover(db);
+    await runDailyRollover(db);
 
     // The database catalog is the source of truth for terminals and routes, so
     // newly added routes are served without any code change.
@@ -51,16 +51,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Unknown origin terminal." }, { status: 400 });
     }
     const result = await db.query<TripRow>(
-      `WITH local_clock AS (
-         SELECT NOW() AT TIME ZONE 'Africa/Addis_Ababa' AS local_now
-       ),
-       service_day AS (
-         SELECT CASE
-           WHEN EXTRACT(HOUR FROM local_now) < 18 THEN local_now::date - 1
-           ELSE local_now::date
-         END AS service_date
-         FROM local_clock
-       )
+      `WITH ${ETHIOPIA_SERVICE_DAY_CTE}
        SELECT t.trip_id,
               COALESCE(r.public_code, r.route_id::text) AS route_code,
               v.vehicle_id,
@@ -90,7 +81,7 @@ export async function GET(request: Request) {
        CROSS JOIN service_day d
        WHERE terminal.code = $2
          AND (t.departure_at AT TIME ZONE 'Africa/Addis_Ababa')::date =
-             d.service_date + 1 + CASE WHEN $1 = 'tomorrow' THEN 1 ELSE 0 END
+             d.service_date + CASE WHEN $1 = 'tomorrow' THEN 1 ELSE 0 END
          AND t.status NOT IN ('CANCELLED', 'DEPARTED')
          AND t.vehicle_id IS NOT NULL
        ORDER BY t.departure_at`,

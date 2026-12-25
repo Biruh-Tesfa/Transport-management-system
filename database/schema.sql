@@ -107,7 +107,7 @@ CREATE TABLE user_route_access (
 CREATE TABLE terminal_settings (
   terminal_id UUID PRIMARY KEY REFERENCES terminals(terminal_id) ON DELETE CASCADE,
   time_zone TEXT NOT NULL DEFAULT 'Africa/Addis_Ababa',
-  service_day_rollover_time TIME NOT NULL DEFAULT '18:00:00',
+  service_day_rollover_time TIME NOT NULL DEFAULT '06:00:00',
   base_lock_seconds INTEGER NOT NULL DEFAULT 300 CHECK (base_lock_seconds BETWEEN 90 AND 900),
   scarcity_threshold_seats INTEGER NOT NULL DEFAULT 3 CHECK (scarcity_threshold_seats >= 0),
   scarcity_lock_seconds INTEGER NOT NULL DEFAULT 180 CHECK (scarcity_lock_seconds BETWEEN 90 AND 900),

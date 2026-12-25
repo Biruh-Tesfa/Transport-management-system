@@ -45,6 +45,7 @@ import {
   subscribeToDemoState,
   writeDemoState,
 } from "@/lib/demo-storage";
+import { getEthiopiaServiceDateString } from "@/lib/service-day";
 
 // ─── Extended types ─────────────────────────────────────────────────────────
 
@@ -144,30 +145,6 @@ const StoreCtx = createContext<(StoreState & StoreActions) | null>(null);
 
 function nowStr() {
   return new Date().toLocaleTimeString("en-ET", { hour: "2-digit", minute: "2-digit" });
-}
-
-function getEthiopiaServiceDate(now: Date): string {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "Africa/Addis_Ababa",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(now);
-  const getPart = (type: Intl.DateTimeFormatPartTypes) => {
-    const value = parts.find((part) => part.type === type)?.value;
-    if (!value) throw new Error(`Missing ${type} in Ethiopia date formatting.`);
-    return value;
-  };
-  const year = Number(getPart("year"));
-  const month = Number(getPart("month"));
-  const day = Number(getPart("day"));
-  const hour = Number(getPart("hour"));
-  const serviceDay = new Date(Date.UTC(year, month - 1, day));
-  // Roll over at 6:00 PM (18:00) Ethiopia local time.
-  if (hour < 18) serviceDay.setUTCDate(serviceDay.getUTCDate() - 1);
-  return serviceDay.toISOString().slice(0, 10);
 }
 
 function nextTripId() {
@@ -310,7 +287,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setTrips(snapshot.trips);
     setAudit(snapshot.audit);
     const snapshotServiceDate =
-      snapshot.serviceDate ?? getEthiopiaServiceDate(new Date());
+      snapshot.serviceDate ?? getEthiopiaServiceDateString(new Date());
     serviceDateRef.current = snapshotServiceDate;
     setServiceDate(snapshotServiceDate);
     setSupportThreads(
@@ -398,7 +375,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [audit, hydrated, routeQueues, serviceDate, storageReady, supportThreads, trips, vehicles]);
 
   const rollOverServiceDay = useCallback(() => {
-    const currentServiceDate = getEthiopiaServiceDate(new Date());
+    const currentServiceDate = getEthiopiaServiceDateString(new Date());
     if (serviceDateRef.current === null) {
       serviceDateRef.current = currentServiceDate;
       setServiceDate(currentServiceDate);
