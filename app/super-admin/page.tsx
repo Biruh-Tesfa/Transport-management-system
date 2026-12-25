@@ -280,7 +280,6 @@ export default function SuperAdminPage() {
                         <Link
                           className="primary-small"
                           href={`/admin/${route.routeId}`}
-                          style={{ background: "#fff", border: "1px solid #e1e5ed" }}
                         >
                           Manage
                         </Link>

@@ -351,9 +351,20 @@ export default function Home({
     setPaymentStep("verified");
   };
 
-  const startFreshBooking = (pending: PendingBookingRecord) => {
+  const startFreshBooking = async (pending: PendingBookingRecord) => {
     clearPendingBooking();
     setPendingBooking(null);
+
+    const trip = scheduleTrips.find((item) => item.tripId === pending.tripId);
+    if (!trip) {
+      setBookingError(
+        lang === "EN"
+          ? "This pending trip is not currently loaded. Change the travel day or filter and try again."
+          : "ይህ በመጠባበቅ ላይ ያለ ጉዞ አሁን አልተጫነም። የጉዞ ቀን ወይም ማጣሪያ ይቀይሩ እና እንደገና ይሞክሩ።"
+      );
+      return;
+    }
+
     setSelectedTripId(pending.tripId);
     setQty(pending.quantity);
     setNames([...pending.names]);
@@ -368,6 +379,81 @@ export default function Home({
     setPaymentResult(null);
     setTransactionRef("");
     setPaymentStep("idle");
+
+    const trimmedNames = pending.names.map((name) => name.trim());
+    const key = crypto.randomUUID();
+    setIsSubmittingBooking(true);
+    try {
+      const response = await fetch("/api/bookings", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          tripId: trip.tripId,
+          requestKey: key,
+          passengerNames: trimmedNames,
+          phone: pending.phone.trim(),
+        }),
+      });
+      let result: unknown;
+      try {
+        result = await response.json();
+      } catch {
+        throw new Error("The booking service returned an invalid response.");
+      }
+      if (!response.ok) {
+        const record = result as { error?: string; status?: string } | null;
+        if (response.status === 409 && record?.status === "PAID") {
+          clearPendingBooking();
+          setPendingBooking(null);
+          setBookingError(
+            lang === "EN"
+              ? "This booking is already paid. Use the booking ID from your confirmation to view it."
+              : "ይህ ቦታ ማስያዣ አስቀድሞ ተከፍሏል። ለማየት የቦታ ማስያዣ ቁጥርዎን ይጠቀሙ።"
+          );
+          setIsSubmittingBooking(false);
+          return;
+        }
+        throw new Error(record?.error ?? "Could not start your booking.");
+      }
+      if (
+        typeof result !== "object" ||
+        result === null ||
+        typeof (result as Record<string, unknown>).bookingId !== "string"
+      ) {
+        throw new Error("The booking service did not return a booking ID.");
+      }
+      const paymentResult = result as unknown as {
+        bookingId: string;
+        requestKey?: string;
+        totalEtb: number;
+        lockExpiresAt?: string;
+      };
+      const savedRequestKey =
+        typeof paymentResult.requestKey === "string" && paymentResult.requestKey
+          ? paymentResult.requestKey
+          : key;
+      const savedPending: PendingBookingRecord = {
+        requestKey: savedRequestKey,
+        bookingId: paymentResult.bookingId,
+        tripId: trip.tripId,
+        phone: pending.phone.trim(),
+        quantity: pending.quantity,
+        names: pending.names,
+        totalEtb: Number(paymentResult.totalEtb),
+        routeName: routeById.get(trip.routeId)?.name ?? trip.routeId,
+        departureLabel: `${formatTime(trip.launchHour, trip.launchMinute)} ${trip.periodLabel}`,
+        lockExpiresAt: paymentResult.lockExpiresAt ?? undefined,
+      };
+      writePendingBooking(savedPending);
+      setPendingBooking(savedPending);
+      setPaymentStep("verified");
+      setIsSubmittingBooking(false);
+    } catch (error) {
+      setBookingError(
+        error instanceof Error ? error.message : "Could not start your booking."
+      );
+      setIsSubmittingBooking(false);
+    }
   };
 
   const openBooking = (tripId: string) => {
