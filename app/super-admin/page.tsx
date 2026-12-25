@@ -253,36 +253,38 @@ export default function SuperAdminPage() {
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
+                        flexWrap: "wrap",
                         gap: 10,
                         padding: 12,
                         border: "1px solid #e1e5ed",
                         borderRadius: 8,
                       }}
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedRouteId(route.routeId);
-                          setShowAllAudit(false);
-                        }}
-                        style={{
-                          flex: 1,
-                          minWidth: 0,
-                          border: 0,
-                          background: "none",
-                          padding: 0,
-                          textAlign: "left",
-                          cursor: "pointer",
-                        }}
-                      >
+                      <div style={{ flex: 1, minWidth: 140 }}>
                         <strong style={{ display: "block", fontSize: 12 }}>{route.name}</strong>
                         <small style={{ display: "block", color: "#697188", fontSize: 10, marginTop: 4 }}>
                           {actionCount} activity action{actionCount === 1 ? "" : "s"} today/yesterday
                         </small>
-                      </button>
-                      <Link className="primary-small" href={`/admin/${route.routeId}`}>
-                        Manage
-                      </Link>
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        <button
+                          type="button"
+                          className="primary-small"
+                          onClick={() => {
+                            setSelectedRouteId(route.routeId);
+                            setShowAllAudit(false);
+                          }}
+                        >
+                          View admin activity
+                        </button>
+                        <Link
+                          className="primary-small"
+                          href={`/admin/${route.routeId}`}
+                          style={{ background: "#fff", border: "1px solid #e1e5ed" }}
+                        >
+                          Manage
+                        </Link>
+                      </div>
                     </div>
                   );
                 })}

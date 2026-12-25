@@ -60,12 +60,13 @@ function MessageList({ messages }: { messages: SupportMessageView[] }) {
 }
 
 export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsChange, lang = "EN" }: SupportCenterProps) {
-  useRouteCatalog();
+  const { terminals } = useRouteCatalog();
 
   const [threads, setThreads] = useState<SupportThreadView[]>([]);
   const [selectedThreadId, setSelectedThreadId] = useState("");
   const [isOpen, setIsOpen] = useState(false);
 
+  const [complaintTerminalId, setComplaintTerminalId] = useState(terminalId);
   const [requesterName, setRequesterName] = useState("");
   const [requesterContact, setRequesterContact] = useState("");
   const [subject, setSubject] = useState("");
@@ -80,6 +81,22 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
   const [notice, setNotice] = useState("");
 
   const terminalLabel = catalogTerminalName(terminalId);
+  const complaintTerminalOptions = terminals.some(
+    (terminal) => terminal.code === complaintTerminalId
+  )
+    ? terminals
+    : [
+        {
+          code: complaintTerminalId,
+          name: catalogTerminalName(complaintTerminalId),
+          nameAm: catalogTerminalName(complaintTerminalId),
+        },
+        ...terminals,
+      ];
+
+  useEffect(() => {
+    setComplaintTerminalId(terminalId);
+  }, [terminalId]);
 
   // Translations
   const t = {
@@ -146,7 +163,7 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          terminalId,
+          terminalId: complaintTerminalId,
           requesterName,
           requesterPhone: requesterContact,
           subject,
@@ -297,6 +314,20 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
               {error ? <p role="alert" className="login-error">{error}</p> : null}
 
               <form className="form-fields" onSubmit={createComplaint}>
+                <label>
+                  <span>{t.terminal}</span>
+                  <select
+                    required
+                    value={complaintTerminalId}
+                    onChange={(event) => setComplaintTerminalId(event.target.value)}
+                  >
+                    {complaintTerminalOptions.map((terminal) => (
+                      <option key={terminal.code} value={terminal.code}>
+                        {lang === "አማ" ? terminal.nameAm : terminal.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <label>
                   <span>{t.yourName}</span>
                   <input
