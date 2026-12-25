@@ -33,13 +33,13 @@
 }
 
 :root {
-  --background: oklch(0.981 0.004 95);
+  --background: oklch(0.97 0.008 95);
   --foreground: oklch(0.26 0.024 165);
-  --card: oklch(1 0 0);
+  --card: oklch(0.99 0.002 95);
   --card-foreground: var(--foreground);
   --primary: oklch(0.34 0.055 166);
   --primary-foreground: oklch(0.985 0.005 100);
-  --secondary: oklch(0.954 0.012 145);
+  --secondary: oklch(0.94 0.015 145);
   --secondary-foreground: var(--foreground);
   --muted: var(--secondary);
   --muted-foreground: oklch(0.52 0.018 160);
@@ -47,7 +47,7 @@
   --accent-foreground: var(--foreground);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(0.914 0.01 140);
+  --border: oklch(0.89 0.015 140);
   --input: var(--border);
   --ring: oklch(0.55 0.08 166);
   --popover: var(--card);
@@ -59,6 +59,8 @@
   --radius: 0.75rem;
   --shadow-card: 0 4px 24px oklch(0.25 0.03 160 / 3%);
   --shadow-lift: 0 12px 40px oklch(0.25 0.03 160 / 8%);
+  --header-bg: oklch(0.18 0.06 166);
+  --header-foreground: oklch(0.98 0.005 100);
 }
 
 .dark {
@@ -442,7 +444,7 @@
 
   .topbar {
     height: 72px;
-    background: var(--card);
+    background: var(--header-bg);
     border-bottom: 1px solid var(--border);
     position: relative;
     z-index: 10;
@@ -467,7 +469,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    color: var(--foreground);
+    color: var(--header-foreground);
     cursor: pointer;
     padding: 0;
     min-width: 220px;
@@ -487,7 +489,7 @@
   }
 
   .brand small {
-    color: var(--muted-foreground);
+    color: color-mix(in oklch, var(--header-foreground) 60%, transparent);
     font-size: 11px;
     margin-top: 2px;
   }
@@ -504,15 +506,20 @@
     display: flex;
     align-items: center;
     padding: 0 18px;
-    color: var(--muted-foreground);
+    color: color-mix(in oklch, var(--header-foreground) 65%, transparent);
     text-decoration: none;
     font-size: 14px;
     font-weight: 600;
     border-bottom: 3px solid transparent;
+    transition: color 160ms ease;
+  }
+
+  .nav-link:hover {
+    color: var(--header-foreground);
   }
 
   .nav-link.active {
-    color: var(--foreground);
+    color: var(--header-foreground);
     border-bottom-color: var(--primary);
   }
 
@@ -550,13 +557,35 @@
   .icon-button {
     width: 38px;
     height: 38px;
-    border: 1px solid var(--border);
+    border: 1px solid color-mix(in oklch, var(--header-foreground) 20%, transparent);
     border-radius: 50%;
-    background: var(--card);
-    color: var(--muted-foreground);
+    background: color-mix(in oklch, var(--header-bg) 50%, black);
+    color: var(--header-foreground);
     display: grid;
     place-items: center;
     cursor: pointer;
+    transition: background 160ms ease;
+  }
+
+  .icon-button:hover {
+    background: color-mix(in oklch, var(--header-bg) 30%, black);
+  }
+
+  .logout-button {
+    height: 36px;
+    border: 1px solid color-mix(in oklch, var(--header-foreground) 20%, transparent);
+    border-radius: 8px;
+    background: color-mix(in oklch, var(--header-bg) 50%, black);
+    color: var(--header-foreground);
+    padding: 0 12px;
+    font-weight: 600;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 160ms ease;
+  }
+
+  .logout-button:hover {
+    background: color-mix(in oklch, var(--header-bg) 30%, black);
   }
 
   .portal {
@@ -630,6 +659,12 @@
     border-radius: 16px;
     padding: 16px;
     box-shadow: var(--shadow-card);
+    transition: all 200ms ease;
+  }
+
+  .metric-card:hover {
+    box-shadow: var(--shadow-lift);
+    transform: translateY(-2px);
   }
 
   .metric-card span {
@@ -664,6 +699,11 @@
     border-radius: 16px;
     padding: 16px;
     box-shadow: var(--shadow-card);
+  }
+
+  .panel:hover {
+    box-shadow: var(--shadow-lift);
+    transition: box-shadow 200ms ease;
   }
 
   .panel-head-row {

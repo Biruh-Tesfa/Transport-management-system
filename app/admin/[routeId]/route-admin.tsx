@@ -813,7 +813,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                 </label>
                 <label><span>Seat capacity</span><input type="number" min={1} value={newCapacity} onChange={(event) => setNewCapacity(event.target.value)} /></label>
                 <label><span>Mahberat</span><input value={newMahberat} onChange={(event) => setNewMahberat(event.target.value)} /></label>
-                <label style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "nowrap" }}>
+                <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "nowrap" }}>
                   <input type="checkbox" checked={driverAgreed} onChange={(event) => setDriverAgreed(event.target.checked)} />
                   <span style={{ whiteSpace: "nowrap" }}>The driver agreed to join this terminal&apos;s queue.</span>
                 </label>

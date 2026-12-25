@@ -47,13 +47,14 @@ export default function SiteHeader({
       ];
 
   return (
-    <header className="border-b border-border bg-card">
+    <header className="border-b border-border" style={{ background: "var(--header-bg)" }}>
       <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-8">
         <Link
-          className="flex items-center gap-3 text-foreground no-underline"
+          className="flex items-center gap-3 no-underline"
           href={brandHref ?? "/"}
           aria-label="Menaheriya home"
           onClick={onBrandClick}
+          style={{ color: "var(--header-foreground)" }}
         >
           <span
             className="brand-mark relative grid size-10 shrink-0 place-items-center rounded-full border-2 border-primary"
@@ -63,7 +64,7 @@ export default function SiteHeader({
           </span>
           <span>
             <strong className="block text-base font-semibold tracking-tight">Menaheriya</strong>
-            <small className="mt-0.5 block text-[11px] text-muted-foreground">{subtitle}</small>
+            <small className="mt-0.5 block text-[11px]" style={{ color: "var(--header-foreground)", opacity: 0.65 }}>{subtitle}</small>
           </span>
         </Link>
 
@@ -77,11 +78,12 @@ export default function SiteHeader({
               return (
                 <Link
                   key={item.href}
-                  className={`inline-flex min-h-10 shrink-0 items-center rounded-xl px-3 text-xs font-semibold transition-colors ${
-                    active
-                      ? "bg-secondary text-foreground"
-                      : "text-muted-foreground hover:bg-secondary hover:text-foreground"
-                  }`}
+                  className="inline-flex min-h-10 shrink-0 items-center rounded-xl px-3 text-xs font-semibold transition-colors"
+                  style={{
+                    color: active ? "var(--header-foreground)" : "var(--header-foreground)",
+                    opacity: active ? 1 : 0.65,
+                    background: active ? "var(--primary)" : "transparent",
+                  }}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                 >
