@@ -292,12 +292,12 @@ export default function SupportCenter({ mode, terminalId, actorLabel, onThreadsC
     return (
       <>
         <button
-          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-secondary"
+          className="inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border bg-card px-2.5 py-1.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-secondary sm:min-h-10 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs"
           type="button"
           aria-haspopup="dialog"
           onClick={() => setIsOpen(true)}
         >
-          <Headphones size={16} aria-hidden="true" />
+          <Headphones className="size-3.5 sm:size-4" size={16} aria-hidden="true" />
           {t.helpComplaints}
         </button>
         {isOpen ? (

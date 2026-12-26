@@ -535,6 +535,7 @@
     background: var(--secondary);
     border-radius: 12px;
     display: flex;
+    flex-shrink: 0;
   }
 
   .language-switch button {
@@ -1955,6 +1956,20 @@
       height: 30px;
       padding: 0 7px;
       font-size: 10px;
+    }
+  }
+
+  @media (max-width: 639px) {
+    .language-switch {
+      height: 34px;
+      padding: 2px;
+      border-radius: 10px;
+    }
+
+    .language-switch button {
+      min-width: 30px;
+      border-radius: 8px;
+      font-size: 11px;
     }
   }
 
