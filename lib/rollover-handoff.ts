@@ -1,11 +1,12 @@
 /**
  * Route handoff policy for vehicles released by the daily service-day rollover.
  *
- * When a "today" trip expires, its vehicle is at the trip's destination
- * terminal and should join the queue for the reverse (parallel) route in the
- * same corridor. Keeping the policy as an ordered rule list makes new handoff
- * behaviors additive: add a rule to ROLLOVER_HANDOFF_RULES, or pass custom
- * rules to resolveRolloverHandoffRoute, without touching the rollover callers.
+ * By default an expired trip's vehicle returns to its own source route queue.
+ * Reverse-corridor handoff remains available as an explicit rule for deployments
+ * that want it, but is not enabled by default. Keeping the policy as an ordered
+ * rule list makes new handoff behaviors additive: add a rule to
+ * ROLLOVER_HANDOFF_RULES, or pass custom rules to resolveRolloverHandoffRoute,
+ * without touching the rollover callers.
  */
 
 export type RolloverHandoffRoute = {
@@ -34,9 +35,7 @@ export function reverseCorridorHandoff(
   );
 }
 
-export const ROLLOVER_HANDOFF_RULES: readonly RolloverHandoffRule[] = [
-  reverseCorridorHandoff,
-];
+export const ROLLOVER_HANDOFF_RULES: readonly RolloverHandoffRule[] = [];
 
 /**
  * Returns the route whose queue should receive an expired trip's vehicle.

@@ -34,14 +34,25 @@ const ROUTES: RolloverHandoffRoute[] = [
   },
 ];
 
-test("handoff prefers the reverse route in the same corridor", () => {
+test("returns a vehicle to its own source route queue by default", () => {
   assert.equal(
     resolveRolloverHandoffRoute("RT-BDR-GDR", ROUTES)?.routeId,
-    "RT-GDR-BDR"
+    "RT-BDR-GDR"
   );
   assert.equal(
     resolveRolloverHandoffRoute("RT-GDR-BDR", ROUTES)?.routeId,
-    "RT-BDR-GDR"
+    "RT-GDR-BDR"
+  );
+});
+
+test("reverse-corridor handoff is available only as an explicit opt-in rule", () => {
+  assert.equal(
+    resolveRolloverHandoffRoute("RT-BDR-GDR", ROUTES, [reverseCorridorHandoff])?.routeId,
+    "RT-GDR-BDR"
+  );
+  assert.equal(
+    resolveRolloverHandoffRoute("RT-BDR-ADD", ROUTES, [reverseCorridorHandoff])?.routeId,
+    "RT-BDR-ADD"
   );
 });
 
@@ -77,7 +88,7 @@ test("handoff policy is extensible with custom ordered rules", () => {
     "RT-BDR-GDR"
   );
 
-  // Reverse-corridor rule wins when it is earlier in the list.
+  // Explicit rules are tried in order; reverse-corridor wins when listed first.
   assert.equal(
     resolveRolloverHandoffRoute("RT-BDR-GDR", ROUTES, [
       reverseCorridorHandoff,

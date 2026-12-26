@@ -186,19 +186,43 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
 
   useEffect(() => {
     let active = true;
+    let inFlight = false;
+    let loadedOnce = false;
     const load = async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const data = await loadAdminData(routeId, route?.corridorId ?? "");
         if (!active) return;
         setTrips(data.trips);
         setRouteVehicles(data.vehicles);
         setApiAudit(data.audit);
+        loadedOnce = true;
       } catch (error) {
-        if (active) setFlashError(error instanceof Error ? error.message : "Could not load admin data.");
+        if (active && !loadedOnce) {
+          setFlashError(error instanceof Error ? error.message : "Could not load admin data.");
+        }
+        console.error("Admin dashboard refresh failed:", error);
+      } finally {
+        inFlight = false;
       }
     };
     void load();
-    return () => { active = false; };
+
+    // Keep the open dashboard in sync with the 6:00 AM EAT rollover (and with
+    // other staff actions) so returned vehicles appear without a manual reload.
+    const refreshOnVisible = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const intervalId = window.setInterval(refreshOnVisible, 30_000);
+    document.addEventListener("visibilitychange", refreshOnVisible);
+    window.addEventListener("focus", refreshOnVisible);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", refreshOnVisible);
+      window.removeEventListener("focus", refreshOnVisible);
+    };
   }, [routeId, route?.corridorId]);
 
   useEffect(() => {
