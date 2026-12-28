@@ -31,7 +31,7 @@ export default function SignInPage() {
   };
 
   const box = (r: string, label: string) => (
-    <button type="button" onClick={() => setRole(r)} style={{ flex: 1, padding: 16, border: role === r ? "2px solid #2563eb" : "1px solid #ccc", borderRadius: 8, background: role === r ? "#eff6ff" : "#fff", cursor: "pointer" }}>
+    <button type="button" onClick={() => setRole(r)} className={role === r ? "role-option is-active" : "role-option"}>
       {label}
     </button>
   );

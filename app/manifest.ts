@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Regional transport booking and fleet dispatch",
     start_url: "/",
     display: "standalone",
-    background_color: "#101d3d",
-    theme_color: "#101d3d",
+    background_color: "#113e34",
+    theme_color: "#113e34",
   };
 }

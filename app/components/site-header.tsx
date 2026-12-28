@@ -117,6 +117,7 @@ export default function SiteHeader({
                     color: active ? "var(--header-foreground)" : "var(--header-foreground)",
                     opacity: active ? 1 : 0.65,
                     background: active ? "var(--primary)" : "transparent",
+                    boxShadow: active ? "inset 0 -2px 0 var(--highlight)" : "none",
                   }}
                   href={item.href}
                   aria-current={active ? "page" : undefined}

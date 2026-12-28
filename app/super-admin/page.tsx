@@ -159,7 +159,7 @@ export default function SuperAdminPage() {
           <div>
             <p className="eyebrow">Terminal oversight</p>
             <h1>{terminalName} super-admin dashboard</h1>
-            <p style={{ color: "#697188", marginBottom: 0 }}>
+            <p style={{ color: "var(--muted-foreground)", marginBottom: 0 }}>
               Signed in as {session.username}. This dashboard is scoped to your assigned terminal.
             </p>
           </div>
@@ -215,7 +215,7 @@ export default function SuperAdminPage() {
                       <i />
                       <div>
                         <strong style={{ fontSize: 12 }}>{entry.action}</strong>
-                        <span style={{ fontSize: 10, color: "#9299a7" }}>
+                        <span style={{ fontSize: 10, color: "var(--muted-foreground)" }}>
                           {auditDayLabel(entry)} · {formatTimeFromIso(entry.created_at)} ·{" "}
                           {entry.entity ?? "—"} · {entry.actor_label}
                         </span>
@@ -237,7 +237,7 @@ export default function SuperAdminPage() {
             </>
           ) : (
             <>
-              <p style={{ color: "#697188", fontSize: 12 }}>
+              <p style={{ color: "var(--muted-foreground)", fontSize: 12 }}>
                 Select a route to view its admin activity. Open a route dashboard to manage its
                 queue and departures. Any change is recorded in this terminal&apos;s activity log.
               </p>
@@ -256,13 +256,13 @@ export default function SuperAdminPage() {
                         flexWrap: "wrap",
                         gap: 10,
                         padding: 12,
-                        border: "1px solid #e1e5ed",
+                        border: "1px solid var(--border)",
                         borderRadius: 8,
                       }}
                     >
                       <div style={{ flex: 1, minWidth: 140 }}>
                         <strong style={{ display: "block", fontSize: 12 }}>{route.name}</strong>
-                        <small style={{ display: "block", color: "#697188", fontSize: 10, marginTop: 4 }}>
+                        <small style={{ display: "block", color: "var(--muted-foreground)", fontSize: 10, marginTop: 4 }}>
                           {actionCount} activity action{actionCount === 1 ? "" : "s"} today/yesterday
                         </small>
                       </div>

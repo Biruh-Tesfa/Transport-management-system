@@ -519,8 +519,8 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
           </div>
         </div>
 
-        {flash     && <div role="status" style={{ background:"#eaf7f1",border:"1px solid #9fd8c0",borderRadius:8,padding:"10px 16px",marginBottom:14,color:"#1f6947",fontSize:13,fontWeight:700 }}>✓ {flash}</div>}
-        {flashError && <div role="alert"  style={{ background:"#fdeaea",border:"1px solid #f9b4b4",borderRadius:8,padding:"10px 16px",marginBottom:14,color:"#a33e3e",fontSize:13,fontWeight:700 }}>⚠ {flashError}</div>}
+        {flash     && <div role="status" style={{ background:"var(--success-soft)",border:"1px solid color-mix(in oklch, var(--success) 24%, var(--border))",borderRadius:8,padding:"10px 16px",marginBottom:14,color:"var(--success-ink)",fontSize:13,fontWeight:700 }}>✓ {flash}</div>}
+        {flashError && <div role="alert"  style={{ background:"var(--danger-soft)",border:"1px solid color-mix(in oklch, var(--danger) 24%, var(--border))",borderRadius:8,padding:"10px 16px",marginBottom:14,color:"var(--danger-ink)",fontSize:13,fontWeight:700 }}>⚠ {flashError}</div>}
 
         <div className="metric-grid">
           <div className="metric-card">
@@ -536,14 +536,14 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
           <div className="metric-card">
             <span>Tomorrow&apos;s vehicles</span>
             <strong>{activeTrips(tomorrowTrips).filter((t) => t.vehicleId).length}</strong>
-            <em style={{ color: activeTrips(tomorrowTrips).filter((t) => !t.vehicleId).length > 0 ? "#a33e3e" : "#289167" }}>
+            <em style={{ color: activeTrips(tomorrowTrips).filter((t) => !t.vehicleId).length > 0 ? "var(--danger-ink)" : "var(--success)" }}>
               {activeTrips(tomorrowTrips).filter((t) => !t.vehicleId).length} unassigned
             </em>
           </div>
           <div className="metric-card">
             <span>Default fares</span>
-            <strong>{route.defaultFareBus} <small style={{ fontSize:13,fontWeight:700,color:"#858d9d" }}>ETB · Bus</small></strong>
-            <em style={{ color:"#858d9d" }}>{route.defaultFareMinibus} ETB · Minibus</em>
+            <strong>{route.defaultFareBus} <small style={{ fontSize:13,fontWeight:700,color:"var(--muted-foreground)" }}>ETB · Bus</small></strong>
+            <em style={{ color:"var(--muted-foreground)" }}>{route.defaultFareMinibus} ETB · Minibus</em>
           </div>
         </div>
 
@@ -552,9 +552,9 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
           {(["today","tomorrow"] as const).map((day) => {
             const count = (day === "today" ? todayTrips : tomorrowTrips).filter((t) => !t.vehicleId).length;
             return (
-              <button key={day} onClick={() => setActiveTab(day)} style={{ position:"relative",height:38,border:"1px solid",borderRadius:7,padding:"0 18px",fontWeight:800,cursor:"pointer",background:activeTab===day?"#17213a":"#fff",color:activeTab===day?"#fff":"#6b7280",borderColor:activeTab===day?"#17213a":"#d1d5db" }}>
+              <button key={day} onClick={() => setActiveTab(day)} style={{ position:"relative",height:38,border:"1px solid",borderRadius:7,padding:"0 18px",fontWeight:800,cursor:"pointer",background:activeTab===day?"var(--header-bg)":"var(--card)",color:activeTab===day?"var(--card)":"var(--muted-foreground)",borderColor:activeTab===day?"var(--header-bg)":"var(--border)" }}>
                 {day === "today" ? "Today" : "Tomorrow"}
-                {count > 0 && <span style={{ position:"absolute",top:-6,right:-6,background:"#dc2626",color:"#fff",borderRadius:"50%",width:18,height:18,fontSize:10,display:"grid",placeItems:"center",fontWeight:900 }}>{count}</span>}
+                {count > 0 && <span style={{ position:"absolute",top:-6,right:-6,background:"var(--danger)",color:"var(--card)",borderRadius:"50%",width:18,height:18,fontSize:10,display:"grid",placeItems:"center",fontWeight:900 }}>{count}</span>}
               </button>
             );
           })}
@@ -601,19 +601,19 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                           <tr key={t.tripId} style={{ opacity: t.status === "CANCELLED" ? 0.45 : 1 }}>
                             <td>
                               <strong>{formatTime(t.launchHour, t.launchMinute)}</strong>{" "}
-                              <span style={{ color:"#9299a8",fontSize:10 }}>{t.periodLabel}</span>
-                              {t.autoAssigned && <span style={{ display:"block",fontSize:9,color:"#2563eb",fontWeight:700 }}>AUTO</span>}
+                              <span style={{ color:"var(--muted-foreground)",fontSize:10 }}>{t.periodLabel}</span>
+                              {t.autoAssigned && <span style={{ display:"block",fontSize:9,color:"var(--primary)",fontWeight:700 }}>AUTO</span>}
                             </td>
                             <td>
                               {unassigned
-                                ? <span style={{ color:"#dc2626",fontWeight:700,fontSize:11 }}>Not assigned</span>
-                                : <><strong style={{ fontSize:12 }}>{v?.plateNumber}</strong><br/><span style={{ color:"#9299a8",fontSize:10 }}>{v?.type==="BUS"?"Bus":"Minibus"} · {v?.seatCapacity} seats · {v?.mahberat}</span></>
+                                ? <span style={{ color:"var(--danger)",fontWeight:700,fontSize:11 }}>Not assigned</span>
+                                : <><strong style={{ fontSize:12 }}>{v?.plateNumber}</strong><br/><span style={{ color:"var(--muted-foreground)",fontSize:10 }}>{v?.type==="BUS"?"Bus":"Minibus"} · {v?.seatCapacity} seats · {v?.mahberat}</span></>
                               }
                             </td>
                             <td>
                               {!unassigned
-                                ? <><strong style={{ color:t.remainingSeats===0?"#d98028":"#289167",fontSize:13 }}>{t.remainingSeats}</strong><span style={{ color:"#9299a8",fontSize:10 }}> / {t.totalSeats}</span><div style={{ fontSize:9,color:"#6b7280",marginTop:2 }}>{t.paidSeats} paid · {t.lockedSeats} locked</div></>
-                                : <span style={{ color:"#aaa" }}>—</span>
+                                ? <><strong style={{ color:t.remainingSeats===0?"var(--warning-ink)":"var(--success)",fontSize:13 }}>{t.remainingSeats}</strong><span style={{ color:"var(--muted-foreground)",fontSize:10 }}> / {t.totalSeats}</span><div style={{ fontSize:9,color:"var(--muted-foreground)",marginTop:2 }}>{t.paidSeats} paid · {t.lockedSeats} locked</div></>
+                                : <span style={{ color:"var(--muted-foreground)" }}>—</span>
                               }
                             </td>
                             <td><strong style={{ fontSize:12 }}>{unassigned?"—":`${t.fareEtb} ETB`}</strong></td>
@@ -670,11 +670,11 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                     <i />
                     <div>
                       <strong style={{ fontSize:11 }}>{a.action}</strong>
-                      <span style={{ fontSize:10,color:"#9299a7" }}>{a.actor_label} · {new Date(a.created_at).toLocaleString("en-ET")}</span>
+                      <span style={{ fontSize:10,color:"var(--muted-foreground)" }}>{a.actor_label} · {new Date(a.created_at).toLocaleString("en-ET")}</span>
                     </div>
                   </div>
                 ))}
-                {apiAudit.length === 0 && <p style={{ fontSize:12,color:"#9299a8" }}>No actions recorded yet.</p>}
+                {apiAudit.length === 0 && <p style={{ fontSize:12,color:"var(--muted-foreground)" }}>No actions recorded yet.</p>}
               </div>
             </section>
 
@@ -689,18 +689,18 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                   + Add vehicle
                 </button>
               </div>
-              <p style={{ fontSize:11,color:"#9299a8",marginTop:0 }}>
+              <p style={{ fontSize:11,color:"var(--muted-foreground)",marginTop:0 }}>
                 Contact drivers outside the app and add only those who agree to join this queue.
               </p>
               {queuedVehicles.length === 0
-                ? <p style={{ fontSize:12,color:"#a33e3e" }}>No vehicles are waiting in this route queue.</p>
+                ? <p style={{ fontSize:12,color:"var(--danger-ink)" }}>No vehicles are waiting in this route queue.</p>
                 : (showAllQueue ? queuedVehicles : queuedVehicles.slice(0, 6)).map((v, idx) => (
                     <div className="queue-item" key={v.vehicleId}>
                       <span className="queue-number">{idx + 1}</span>
                       <div>
                         <strong>{v.plateNumber}</strong>
                         <span>{v.type==="BUS"?"Bus":"Minibus"} · {v.seatCapacity} seats</span>
-                        <span style={{ fontSize:9,color:"#6b7280",display:"block" }}>{v.mahberat}</span>
+                        <span style={{ fontSize:9,color:"var(--muted-foreground)",display:"block" }}>{v.mahberat}</span>
                       </div>
                       <div className="queue-actions">
                         <button className="icon-small" aria-label={`Move ${v.plateNumber} up`} disabled={idx === 0 || processingVehicleId === v.vehicleId} onClick={async () => {
@@ -735,7 +735,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                           } finally {
                             setProcessingVehicleId(null);
                           }
-                        }} style={{ color: "#a33e3e" }}>{processingVehicleId === v.vehicleId ? "…" : "✕"}</button>
+                        }} style={{ color: "var(--danger-ink)" }}>{processingVehicleId === v.vehicleId ? "…" : "✕"}</button>
                       </div>
                     </div>
                   ))
@@ -746,7 +746,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                 </button>
               )}
               {offQueueVehicles.length ? (
-                <div style={{ marginTop: 16, paddingTop: 12, borderTop: "1px solid #e6e9ef" }}>
+                <div style={{ marginTop: 16, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
                   <strong style={{ display: "block", fontSize: 12, marginBottom: 8 }}>Agreed drivers not in queue</strong>
                   {offQueueVehicles.map((vehicle) => (
                     <div className="queue-item" key={vehicle.vehicleId}>
@@ -754,7 +754,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                       <div>
                         <strong>{vehicle.driverName || vehicle.plateNumber}</strong>
                         <span>{vehicle.plateNumber} · {vehicle.type === "BUS" ? "Bus" : "Minibus"} · {vehicle.seatCapacity} seats</span>
-                        <span style={{ fontSize: 10, color: "#6b7280", display: "block" }}>{vehicle.mahberat}</span>
+                        <span style={{ fontSize: 10, color: "var(--muted-foreground)", display: "block" }}>{vehicle.mahberat}</span>
                         {vehicle.driverPhone ? (
                           <a href={`tel:${vehicle.driverPhone}`} style={{ fontSize: 10 }}>Call {vehicle.driverPhone}</a>
                         ) : null}
@@ -817,7 +817,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
 
             {modal.kind === "addVehicle" && (
               <div className="form-fields">
-                <p style={{ fontSize:12,color:"#697188" }}>
+                <p style={{ fontSize:12,color:"var(--muted-foreground)" }}>
                   Call the driver outside this app first. Add the vehicle only after the driver agrees to join this queue.
                 </p>
                 <label><span>Driver name</span><input required value={newDriverName} onChange={(event) => setNewDriverName(event.target.value)} /></label>
@@ -850,20 +850,20 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
               const t = trips.find((x) => x.tripId === modal.tripId);
               return (
                 <div className="form-fields">
-                  <div style={{ background:"#f8f9fa",borderRadius:8,padding:"10px 12px",marginBottom:8 }}>
+                  <div style={{ background:"var(--background)",borderRadius:8,padding:"10px 12px",marginBottom:8 }}>
                     <strong style={{ fontSize:13 }}>{route.name}</strong>
-                    <span style={{ display:"block",color:"#6b7280",fontSize:11,marginTop:3 }}>{t ? formatTime(t.launchHour,t.launchMinute) : "—"} {t?.periodLabel}</span>
+                    <span style={{ display:"block",color:"var(--muted-foreground)",fontSize:11,marginTop:3 }}>{t ? formatTime(t.launchHour,t.launchMinute) : "—"} {t?.periodLabel}</span>
                   </div>
                   <label>
                     <span>Vehicle from shared queue</span>
-                    <select value={assignVehicleId} onChange={(e) => { setAssignVehicleId(e.target.value); const v=routeVehicles.find((x)=>x.vehicleId===e.target.value); setAssignFare(String(v?.type==="BUS"?route.defaultFareBus:route.defaultFareMinibus)); }} style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 10px",width:"100%" }}>
+                    <select value={assignVehicleId} onChange={(e) => { setAssignVehicleId(e.target.value); const v=routeVehicles.find((x)=>x.vehicleId===e.target.value); setAssignFare(String(v?.type==="BUS"?route.defaultFareBus:route.defaultFareMinibus)); }} style={{ height:44,border:"1px solid var(--border)",borderRadius:7,padding:"0 10px",width:"100%" }}>
                       <option value="">— choose vehicle —</option>
                       {queuedVehicles.map((v) => <option key={v.vehicleId} value={v.vehicleId}>#{v.queuePosition} · {v.plateNumber} ({v.type==="BUS"?"Bus":"Minibus"}, {v.seatCapacity} seats, {v.mahberat})</option>)}
                     </select>
                   </label>
                   <label>
                     <span>Fare (ETB)</span>
-                    <input type="number" value={assignFare} onChange={(e) => setAssignFare(e.target.value)} style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 12px",width:"100%" }} />
+                    <input type="number" value={assignFare} onChange={(e) => setAssignFare(e.target.value)} style={{ height:44,border:"1px solid var(--border)",borderRadius:7,padding:"0 12px",width:"100%" }} />
                   </label>
                   <button className="primary-button" style={{ marginTop:8 }} onClick={handleAssign} disabled={!assignVehicleId||!assignFare||isProcessing}>{isProcessing ? "Assigning…" : "Assign vehicle"}</button>
                 </div>
@@ -873,12 +873,12 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
             {/* Add trip */}
             {modal.kind === "addTrip" && (
               <div className="form-fields">
-                <div style={{ background:"#f0f5ff",borderRadius:8,padding:"10px 12px",marginBottom:8,fontSize:12,color:"#2d4a8a" }}>
+                <div style={{ background:"var(--secondary)",borderRadius:8,padding:"10px 12px",marginBottom:8,fontSize:12,color:"var(--primary)" }}>
                   New departure for {route.name} ({modal.travelDay}). Assign a vehicle after creating.
                 </div>
-                <label><span>Hour (0–23 EAT)</span><input type="number" min={0} max={23} value={newHour} onChange={(e) => setNewHour(e.target.value)} style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 12px",width:"100%",fontSize:20,fontWeight:700 }} /></label>
-                <label><span>Minute (0–59)</span><input type="number" min={0} max={59} value={newMinute} onChange={(e) => setNewMinute(e.target.value)} style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 12px",width:"100%",fontSize:20,fontWeight:700 }} /></label>
-                <div style={{ background:"#f8f9fa",borderRadius:8,padding:"8px 12px",fontSize:12,color:"#6b7280" }}>
+                <label><span>Hour (0–23 EAT)</span><input type="number" min={0} max={23} value={newHour} onChange={(e) => setNewHour(e.target.value)} style={{ height:44,border:"1px solid var(--border)",borderRadius:7,padding:"0 12px",width:"100%",fontSize:20,fontWeight:700 }} /></label>
+                <label><span>Minute (0–59)</span><input type="number" min={0} max={59} value={newMinute} onChange={(e) => setNewMinute(e.target.value)} style={{ height:44,border:"1px solid var(--border)",borderRadius:7,padding:"0 12px",width:"100%",fontSize:20,fontWeight:700 }} /></label>
+                <div style={{ background:"var(--background)",borderRadius:8,padding:"8px 12px",fontSize:12,color:"var(--muted-foreground)" }}>
                   Preview: <strong>{formatTime(parseInt(newHour)||0,parseInt(newMinute)||0)}</strong> {periodFor(parseInt(newHour)||0)}
                 </div>
                 <button className="primary-button" style={{ marginTop:8 }} onClick={handleAddTrip} disabled={isProcessing}>{isProcessing ? "Adding…" : "Add departure slot"}</button>
@@ -892,25 +892,25 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
               const occupied = (t?.paidSeats??0) + (t?.lockedSeats??0);
               return (
                 <div className="form-fields">
-                  <div style={{ background:"#f8f9fa",borderRadius:8,padding:"10px 12px",marginBottom:8 }}>
+                  <div style={{ background:"var(--background)",borderRadius:8,padding:"10px 12px",marginBottom:8 }}>
                     <strong style={{ fontSize:13 }}>{route.destination} · {t ? formatTime(t.launchHour,t.launchMinute) : "—"}</strong>
-                    <span style={{ display:"block",color:"#6b7280",fontSize:11,marginTop:3 }}>Current: {curV?.plateNumber} · {occupied} paid/locked seats</span>
+                    <span style={{ display:"block",color:"var(--muted-foreground)",fontSize:11,marginTop:3 }}>Current: {curV?.plateNumber} · {occupied} paid/locked seats</span>
                   </div>
                   <label>
                     <span>Replacement vehicle</span>
-                    <select value={swapVehicleId} onChange={(e) => setSwapVehicleId(e.target.value)} style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 10px",width:"100%" }}>
+                    <select value={swapVehicleId} onChange={(e) => setSwapVehicleId(e.target.value)} style={{ height:44,border:"1px solid var(--border)",borderRadius:7,padding:"0 10px",width:"100%" }}>
                       <option value="">— choose —</option>
                       {queuedVehicles.map((v) => <option key={v.vehicleId} value={v.vehicleId} disabled={v.seatCapacity<occupied}>#{v.queuePosition} · {v.plateNumber} ({v.seatCapacity} seats){v.seatCapacity<occupied?" ⚠ too small":""}</option>)}
                     </select>
                   </label>
                   <label>
                     <span>Reason</span>
-                    <select value={swapReason} onChange={(e) => setSwapReason(e.target.value)} style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 10px",width:"100%" }}>
+                    <select value={swapReason} onChange={(e) => setSwapReason(e.target.value)} style={{ height:44,border:"1px solid var(--border)",borderRadius:7,padding:"0 10px",width:"100%" }}>
                       <option value="BREAKDOWN">Breakdown</option>
                       <option value="OPERATIONAL_SWAP">Operational swap</option>
                     </select>
                   </label>
-                  <p style={{ fontSize:11,color:"#6b7280" }}>Capacity guard: replacement must hold ≥ {occupied} seats.</p>
+                  <p style={{ fontSize:11,color:"var(--muted-foreground)" }}>Capacity guard: replacement must hold ≥ {occupied} seats.</p>
                   <button className="primary-button" onClick={handleSwap} disabled={!swapVehicleId||isProcessing}>{isProcessing ? "Swapping…" : "Validate & transfer"}</button>
                 </div>
               );
@@ -921,11 +921,11 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
               const t = trips.find((x) => x.tripId === modal.tripId);
               return (
                 <div className="form-fields">
-                  <div style={{ background:"#fffbeb",borderRadius:8,padding:"10px 12px",marginBottom:8,fontSize:12,color:"#7c5c10" }}>
+                  <div style={{ background:"var(--warning-soft)",borderRadius:8,padding:"10px 12px",marginBottom:8,fontSize:12,color:"var(--warning-ink)" }}>
                     <strong>{route.destination} · {t ? formatTime(t.launchHour,t.launchMinute) : "—"}</strong>
                     <span style={{ display:"block",marginTop:3 }}>SMS will be sent to all paid passengers.</span>
                   </div>
-                  <label><span>Delay (minutes)</span><input type="number" min={1} value={delayMin} onChange={(e) => setDelayMin(e.target.value)} style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 12px",width:"100%",fontSize:20,fontWeight:700 }} /></label>
+                  <label><span>Delay (minutes)</span><input type="number" min={1} value={delayMin} onChange={(e) => setDelayMin(e.target.value)} style={{ height:44,border:"1px solid var(--border)",borderRadius:7,padding:"0 12px",width:"100%",fontSize:20,fontWeight:700 }} /></label>
                   <button className="primary-button" onClick={handleDelay} disabled={isProcessing}>{isProcessing ? "Setting…" : "Set delay & notify"}</button>
                 </div>
               );
@@ -936,12 +936,12 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
               const t = trips.find((x) => x.tripId === modal.tripId);
               return (
                 <div className="form-fields">
-                  <div style={{ background:"#fdeaea",borderRadius:8,padding:"10px 12px",marginBottom:8,color:"#a33e3e",fontSize:12 }}>
+                  <div style={{ background:"var(--danger-soft)",borderRadius:8,padding:"10px 12px",marginBottom:8,color:"var(--danger-ink)",fontSize:12 }}>
                     <strong>⚠ This cancels the trip</strong>
                     <span style={{ display:"block",marginTop:3 }}>{route.destination} · {t ? formatTime(t.launchHour,t.launchMinute) : "—"} · {t?.paidSeats??0} paid passengers will be auto-refunded.</span>
                   </div>
-                  <label><span>Mandatory reason</span><input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="e.g. Vehicle breakdown" style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 12px",width:"100%" }} /></label>
-                  <button className="primary-button" style={{ background:"#dc2626" }} onClick={handleCancel} disabled={!cancelReason.trim()||isProcessing}>{isProcessing ? "Cancelling…" : "Confirm cancellation"}</button>
+                  <label><span>Mandatory reason</span><input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="e.g. Vehicle breakdown" style={{ height:44,border:"1px solid var(--border)",borderRadius:7,padding:"0 12px",width:"100%" }} /></label>
+                  <button className="primary-button" style={{ background:"var(--danger)" }} onClick={handleCancel} disabled={!cancelReason.trim()||isProcessing}>{isProcessing ? "Cancelling…" : "Confirm cancellation"}</button>
                 </div>
               );
             })()}
@@ -951,20 +951,20 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
               <div className="form-fields">
                 <label>
                   <span>Select trip</span>
-                  <select value={walkinTripId} onChange={(e) => setWalkinTripId(e.target.value)} style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 10px",width:"100%" }}>
+                  <select value={walkinTripId} onChange={(e) => setWalkinTripId(e.target.value)} style={{ height:44,border:"1px solid var(--border)",borderRadius:7,padding:"0 10px",width:"100%" }}>
                     <option value="">— choose trip —</option>
                     {routeTrips.filter((t) => t.vehicleId && t.status!=="CANCELLED" && t.status!=="DEPARTED" && t.remainingSeats>0).map((t) => (
                       <option key={t.tripId} value={t.tripId}>{formatTime(t.launchHour,t.launchMinute)} {t.periodLabel} · {t.remainingSeats} seats · {t.fareEtb} ETB ({t.travelDay})</option>
                     ))}
                   </select>
                 </label>
-                <label><span>Passenger full name</span><input value={walkinName} onChange={(e) => setWalkinName(e.target.value)} placeholder="Full name" style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 12px",width:"100%" }} /></label>
-                <label><span>Phone number</span><input value={walkinPhone} onChange={(e) => setWalkinPhone(e.target.value)} placeholder="+251 9…" inputMode="tel" style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 12px",width:"100%" }} /></label>
-                <label><span>Number of tickets (max 4)</span><input type="number" min={1} max={4} value={walkinQty} onChange={(e) => setWalkinQty(Math.min(4,Math.max(1,parseInt(e.target.value,10)||1)))} style={{ height:44,border:"1px solid #d1d5db",borderRadius:7,padding:"0 12px",width:"100%",fontWeight:700,fontSize:18 }} /></label>
+                <label><span>Passenger full name</span><input value={walkinName} onChange={(e) => setWalkinName(e.target.value)} placeholder="Full name" style={{ height:44,border:"1px solid var(--border)",borderRadius:7,padding:"0 12px",width:"100%" }} /></label>
+                <label><span>Phone number</span><input value={walkinPhone} onChange={(e) => setWalkinPhone(e.target.value)} placeholder="+251 9…" inputMode="tel" style={{ height:44,border:"1px solid var(--border)",borderRadius:7,padding:"0 12px",width:"100%" }} /></label>
+                <label><span>Number of tickets (max 4)</span><input type="number" min={1} max={4} value={walkinQty} onChange={(e) => setWalkinQty(Math.min(4,Math.max(1,parseInt(e.target.value,10)||1)))} style={{ height:44,border:"1px solid var(--border)",borderRadius:7,padding:"0 12px",width:"100%",fontWeight:700,fontSize:18 }} /></label>
                 {walkinTripId && (
-                  <div style={{ background:"#f8f9fa",borderRadius:8,padding:"10px 12px",fontSize:12 }}>
+                  <div style={{ background:"var(--background)",borderRadius:8,padding:"10px 12px",fontSize:12 }}>
                     <strong>Payment: CASH</strong>
-                    <span style={{ display:"block",color:"#6b7280",marginTop:3 }}>Total: {(trips.find((t)=>t.tripId===walkinTripId)?.fareEtb??0)*walkinQty} ETB · Issued by {actorName}</span>
+                    <span style={{ display:"block",color:"var(--muted-foreground)",marginTop:3 }}>Total: {(trips.find((t)=>t.tripId===walkinTripId)?.fareEtb??0)*walkinQty} ETB · Issued by {actorName}</span>
                   </div>
                 )}
                 <button className="primary-button" onClick={handleWalkin} disabled={!walkinTripId||!walkinName.trim()||!walkinPhone.trim()||isProcessing}>{isProcessing ? "Issuing…" : "Issue walk-in ticket"}</button>
