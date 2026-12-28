@@ -61,7 +61,7 @@ export default function BookingConfirmationClient() {
 
   return (
     <main className="auth-screen">
-      <section className="auth-message demo-login-card" style={{ maxWidth: 480 }}>
+      <section className="auth-message confirmation-card">
         {displayStatus === "loading" && (
           <>
             <p className="eyebrow dark">Payment confirmation</p>

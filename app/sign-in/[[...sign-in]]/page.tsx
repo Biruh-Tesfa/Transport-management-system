@@ -38,7 +38,7 @@ export default function SignInPage() {
 
   return (
     <main className="auth-screen">
-      <section className="auth-message demo-login-card">
+      <section className="auth-message signin-card">
         <h1>Staff sign in</h1>
         <div style={{ display: "flex", gap: 12, marginBottom: 16 }}>
           {box("driver", "Driver")}
