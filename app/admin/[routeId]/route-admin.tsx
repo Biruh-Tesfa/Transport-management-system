@@ -146,6 +146,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
   // Admins open their own route. Super-admins open any route from their terminal.
   const adminAccess = ownRouteId === routeId;
   const superAdminAccess = staff.status === "super_admin" && route?.originTerminalId === staff.terminal;
+  const [menuOpen, setMenuOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"today" | "tomorrow">("today");
   const [modal, setModal] = useState<ModalKind>(null);
   const [flash, setFlash] = useState("");
@@ -489,7 +490,7 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
             <span className="brand-mark"><span /></span>
             <span><strong>Menaheriya</strong><small>{route.name} {superAdminAccess ? "Super-admin" : "Admin"}</small></span>
           </Link>
-          <nav className="primary-nav" aria-label="Main navigation">
+          <nav id="staff-nav" className={menuOpen ? "primary-nav is-open" : "primary-nav"} aria-label="Main navigation">
             <Link className="nav-link" href={superAdminAccess ? "/" : "/passanger"}>Passenger view</Link>
             <Link className="nav-link active" href="/admin">My dashboard</Link>
           </nav>
@@ -506,6 +507,18 @@ export default function RouteAdminClient({ routeId }: { routeId: string }) {
                 Sign out
               </button>
             ) : <DemoLogoutButton />}
+            <button
+              type="button"
+              className="nav-toggle"
+              aria-label="Menu"
+              aria-expanded={menuOpen}
+              aria-controls="staff-nav"
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              <span />
+              <span />
+              <span />
+            </button>
           </div>
         </div>
       </header>

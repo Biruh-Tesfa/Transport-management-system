@@ -39,46 +39,51 @@ export default function SignInPage() {
   return (
     <main className="auth-screen">
       <section className="auth-message signin-card">
-        <h1>Staff sign in</h1>
-        <div style={{ display: "flex", gap: 12, marginBottom: 16 }}>
-          {box("driver", "Driver")}
-          {box("admin", "Admin")}
-          {box("super_admin", "Super Admin")}
+        <aside className="signin-aside" aria-hidden="true" />
+        <div className="signin-main">
+          <h1>Staff sign in</h1>
+          <div className="signin-roles">
+            {box("driver", "Driver")}
+            {box("admin", "Admin")}
+            {box("super_admin", "Super Admin")}
+          </div>
+          <form className="form-fields signin-form" onSubmit={submit}>
+            <div className="signin-role-fields">
+              {role !== "driver" && (
+                <>
+                  <label><span>Email</span><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+                  <label><span>Password</span><input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+                </>
+              )}
+              {role === "super_admin" && (
+                <label><span>Terminal</span>
+                  <select value={terminal} onChange={(e) => setTerminal(e.target.value)}>
+                    {TERMINALS.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </label>
+              )}
+              {role === "admin" && (
+                <>
+                  <label><span>From</span>
+                    <select value={fromLocation} onChange={(e) => setFromLocation(e.target.value)}>
+                      {TERMINALS.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </label>
+                  <label><span>To</span>
+                    <select value={toLocation} onChange={(e) => setToLocation(e.target.value)}>
+                      {TERMINALS.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </label>
+                </>
+              )}
+              {role === "driver" && (
+                <label><span>Plate number</span><input required value={plateNumber} onChange={(e) => setPlateNumber(e.target.value)} placeholder="A-1-12345" /></label>
+              )}
+            </div>
+            {error && <p role="alert" className="login-error">{error}</p>}
+            <button className="primary-button" type="submit">Sign in</button>
+          </form>
         </div>
-        <form className="form-fields" onSubmit={submit}>
-          {role !== "driver" && (
-            <>
-              <label><span>Email</span><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-              <label><span>Password</span><input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-            </>
-          )}
-          {role === "super_admin" && (
-            <label><span>Terminal</span>
-              <select value={terminal} onChange={(e) => setTerminal(e.target.value)}>
-                {TERMINALS.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </label>
-          )}
-          {role === "admin" && (
-            <>
-              <label><span>From</span>
-                <select value={fromLocation} onChange={(e) => setFromLocation(e.target.value)}>
-                  {TERMINALS.map((t) => <option key={t} value={t}>{t}</option>)}
-                </select>
-              </label>
-              <label><span>To</span>
-                <select value={toLocation} onChange={(e) => setToLocation(e.target.value)}>
-                  {TERMINALS.map((t) => <option key={t} value={t}>{t}</option>)}
-                </select>
-              </label>
-            </>
-          )}
-          {role === "driver" && (
-            <label><span>Plate number</span><input required value={plateNumber} onChange={(e) => setPlateNumber(e.target.value)} placeholder="A-1-12345" /></label>
-          )}
-          {error && <p role="alert" className="login-error">{error}</p>}
-          <button className="primary-button" type="submit">Sign in</button>
-        </form>
       </section>
     </main>
   );

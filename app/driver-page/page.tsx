@@ -190,6 +190,29 @@ export default function DriverManifestPage() {
 
   return (
     <main className="portal">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Link className="brand" href="/driver-page" aria-label="Driver manifest">
+            <span className="brand-mark"><span /></span>
+            <span>
+              <strong>Menaheriya</strong>
+              <small>{manifest?.vehicle.plateNumber ?? session.plateNumber}</small>
+            </span>
+          </Link>
+          <div className="header-actions">
+            <button
+              className="logout-button"
+              type="button"
+              onClick={() => {
+                sessionStorage.removeItem(DRIVER_SESSION_KEY);
+                router.replace("/driver");
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </header>
       <div className="portal-layout">
         <div className="portal-heading">
           <div>
@@ -198,16 +221,6 @@ export default function DriverManifestPage() {
             </p>
             <h1>My passenger manifest</h1>
           </div>
-          <button
-            className="logout-button"
-            type="button"
-            onClick={() => {
-              sessionStorage.removeItem(DRIVER_SESSION_KEY);
-              router.replace("/driver");
-            }}
-          >
-            Sign out
-          </button>
         </div>
 
         <p className="panel" style={{ fontSize: 13 }}>

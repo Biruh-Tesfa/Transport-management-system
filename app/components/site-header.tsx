@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import DemoLogoutButton from "@/app/components/demo-logout-button";
@@ -21,6 +21,7 @@ export default function SiteHeader({
   brandHref?: string;
 }) {
   const pathname = usePathname();
+  const [menuOpen, setMenuOpen] = useState(false);
   const adminSession = useDemoAdminSession();
   const superAdminSession = useDemoSuperAdminSession();
   const isStaffRoute =
@@ -47,6 +48,10 @@ export default function SiteHeader({
       ];
 
   const hasNavigation = showNavigation || Boolean(superAdminSession);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
 
   return (
     <header className="site-header" style={{ background: "var(--header-bg)" }}>
@@ -75,7 +80,8 @@ export default function SiteHeader({
 
         {hasNavigation && (
           <nav
-            className="site-header-nav"
+            id="site-header-nav"
+            className={menuOpen ? "site-header-nav is-open" : "site-header-nav"}
             aria-label="Main navigation"
           >
             {navItems.map((item) => {
@@ -100,10 +106,24 @@ export default function SiteHeader({
           </nav>
         )}
 
-        {isStaffRoute || actions ? (
+        {isStaffRoute || actions || hasNavigation ? (
           <div className="site-header-actions">
             {isStaffRoute ? <DemoLogoutButton /> : null}
             {actions}
+            {hasNavigation ? (
+              <button
+                type="button"
+                className="nav-toggle"
+                aria-label="Menu"
+                aria-expanded={menuOpen}
+                aria-controls="site-header-nav"
+                onClick={() => setMenuOpen((open) => !open)}
+              >
+                <span />
+                <span />
+                <span />
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>

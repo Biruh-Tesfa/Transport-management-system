@@ -37,6 +37,7 @@ function auditDayLabel(entry: AuditEntry): string {
 
 export default function SuperAdminPage() {
   const router = useRouter();
+  const [menuOpen, setMenuOpen] = useState(false);
   const sessionSnapshot = useSyncExternalStore(
     subscribeToDemoSuperAdminSession,
     getDemoSuperAdminSessionSnapshot,
@@ -135,7 +136,7 @@ export default function SuperAdminPage() {
             <span className="brand-mark"><span /></span>
             <span><strong>Menaheriya</strong><small>{terminalName} Super-admin · Demo</small></span>
           </Link>
-          <nav className="primary-nav" aria-label="Main navigation">
+          <nav id="staff-nav" className={menuOpen ? "primary-nav is-open" : "primary-nav"} aria-label="Main navigation">
             <Link className="nav-link" href="/">Passenger view</Link>
             <Link className="nav-link active" href="/super-admin" aria-current="page">Super Admin</Link>
           </nav>
@@ -149,6 +150,18 @@ export default function SuperAdminPage() {
               }}
             >
               Sign out
+            </button>
+            <button
+              type="button"
+              className="nav-toggle"
+              aria-label="Menu"
+              aria-expanded={menuOpen}
+              aria-controls="staff-nav"
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              <span />
+              <span />
+              <span />
             </button>
           </div>
         </div>

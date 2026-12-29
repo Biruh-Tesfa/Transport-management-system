@@ -71,9 +71,9 @@
   --danger-ink: oklch(0.45 0.18 27);
   --overlay: oklch(0.2 0.02 160 / 40%);
   --radius: 0.75rem;
-  --shadow-card: 0 4px 24px oklch(0.25 0.03 160 / 3%);
-  --shadow-lift: 0 12px 40px oklch(0.25 0.03 160 / 8%);
-  --header-bg: oklch(0.18 0.06 166);
+  --shadow-card: 0 4px 24px oklch(0.25 0.03 160 / 4%);
+  --shadow-lift: 0 16px 48px oklch(0.25 0.03 160 / 10%);
+  --header-bg: oklch(0.24 0.055 166);
   --header-foreground: oklch(0.98 0.005 100);
 }
 
@@ -178,27 +178,55 @@
 
   .journey-motif {
     position: absolute;
-    width: 440px;
-    height: 440px;
+    width: 480px;
+    height: 480px;
     border: 1px solid var(--border);
     border-radius: 50%;
-    right: -70px;
-    top: -190px;
+    right: -90px;
+    top: -240px;
     box-shadow:
-      0 0 0 60px color-mix(in oklch, var(--border) 25%, transparent),
-      0 0 0 120px color-mix(in oklch, var(--border) 12%, transparent);
+      0 0 0 64px color-mix(in oklch, var(--border) 25%, transparent),
+      0 0 0 128px color-mix(in oklch, var(--border) 12%, transparent);
     pointer-events: none;
+  }
+
+  /* Passenger page — assignment layout language */
+  .passenger-page .hero {
+    border-bottom: 1px solid var(--border);
+    background: var(--card);
+  }
+
+  .passenger-page .hero .eyebrow {
+    color: var(--primary);
+    letter-spacing: 0.12em;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .passenger-page .hero h1 {
+    font-weight: 650;
+    letter-spacing: -0.05em;
+    line-height: 1.04;
+  }
+
+  .passenger-page .assignment-search {
+    margin-top: 30px;
+    padding: 8px;
+    border-radius: var(--radius-lg);
+    background: var(--card);
+    box-shadow: var(--shadow-lift);
   }
 
   .search-card label {
     display: block;
     min-width: 0;
-    padding: 10px 14px;
-    border-radius: 10px;
-    transition: background-color 160ms ease;
+    padding: 11px 14px;
+    border-radius: 11px;
+    transition: background-color 150ms ease;
   }
 
-  .search-card label:hover {
+  .search-card label:hover,
+  .search-card label:focus-within {
     background: var(--secondary);
   }
 
@@ -208,6 +236,40 @@
     font-size: 11px;
     font-weight: 500;
     color: var(--muted-foreground);
+  }
+
+  .passenger-page .assignment-search button {
+    border-radius: 12px;
+    background: var(--primary);
+    box-shadow: 0 6px 16px color-mix(in oklch, var(--primary) 20%, transparent);
+    transition: background-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .passenger-page .assignment-search button:hover {
+    background: var(--primary-hover);
+    box-shadow: 0 8px 22px color-mix(in oklch, var(--primary) 28%, transparent);
+    opacity: 1;
+  }
+
+  .passenger-page .assignment-trip-card {
+    transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+  }
+
+  .passenger-page .assignment-trip-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in oklch, var(--primary) 24%, var(--border));
+  }
+
+  .passenger-page .assignment-trip-card button.bg-primary {
+    background: var(--primary);
+    box-shadow: 0 6px 16px color-mix(in oklch, var(--primary) 20%, transparent);
+    transition: background-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .passenger-page .assignment-trip-card button.bg-primary:hover:not(:disabled) {
+    background: var(--primary-hover);
+    box-shadow: 0 8px 22px color-mix(in oklch, var(--primary) 28%, transparent);
+    opacity: 1;
   }
 
   .input-wrap > div {
@@ -452,11 +514,21 @@
     color: var(--muted-foreground);
   }
 
+  .eyebrow {
+    margin: 0 0 9px;
+    color: var(--primary);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
   .eyebrow.dark {
     color: var(--muted-foreground);
   }
 
-  /* Assignment-style sticky header shared by every route. */
+  /* Assignment-style sticky header shared by every route.
+     One row at every width. Links drop into a menu on small screens. */
   .site-header,
   .topbar {
     position: sticky;
@@ -470,14 +542,15 @@
 
   .site-header-inner,
   .topbar-inner {
+    position: relative;
     max-width: 1200px;
     margin: 0 auto;
     min-height: 68px;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 8px 16px;
-    padding: 10px 24px;
+    gap: 10px;
+    padding: 0 20px;
   }
 
   .site-header-brand,
@@ -491,9 +564,9 @@
     cursor: pointer;
     padding: 0;
     min-width: 0;
+    flex: 1 1 auto;
     text-align: left;
     text-decoration: none;
-    flex-shrink: 0;
   }
 
   .site-header-brand-text {
@@ -558,24 +631,15 @@
     color: color-mix(in oklch, var(--header-foreground) 65%, transparent);
     font-size: 11px;
     margin-top: 2px;
-    max-width: 200px;
+    max-width: 220px;
   }
 
   .topbar nav.primary-nav,
   .site-header-nav {
-    order: 3;
-    width: 100%;
     display: flex;
     align-items: center;
     gap: 2px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-bottom: 2px;
-  }
-
-  .topbar nav.primary-nav::-webkit-scrollbar,
-  .site-header-nav::-webkit-scrollbar {
-    display: none;
+    margin-left: 8px;
   }
 
   .nav-link,
@@ -616,25 +680,74 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
     gap: 8px;
     margin-left: auto;
   }
 
-  @media (min-width: 1024px) {
+  .nav-toggle {
+    display: none;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    width: 40px;
+    height: 40px;
+    padding: 0 11px;
+    flex-shrink: 0;
+    border: 1px solid color-mix(in oklch, var(--header-foreground) 24%, transparent);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--header-foreground);
+  }
+
+  .nav-toggle > span {
+    display: block;
+    width: 100%;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+  }
+
+  .site-header-actions > .language-switch,
+  .topbar .header-actions > .language-switch {
+    background: color-mix(in oklch, var(--header-foreground) 12%, transparent);
+  }
+
+  .site-header-actions > .language-switch button,
+  .topbar .header-actions > .language-switch button {
+    color: var(--header-foreground);
+    opacity: 0.72;
+  }
+
+  .site-header-actions > .language-switch button.active,
+  .topbar .header-actions > .language-switch button.active {
+    background: var(--card);
+    color: var(--foreground);
+    opacity: 1;
+  }
+
+  .site-header-actions .logout-button,
+  .topbar .header-actions .logout-button {
+    background: var(--card);
+    border-color: var(--border);
+    color: var(--foreground);
+  }
+
+  @media (min-width: 901px) {
     .site-header-inner,
     .topbar-inner {
-      flex-wrap: nowrap;
-      padding: 10px 32px;
+      padding: 0 32px;
+    }
+
+    .site-header-brand,
+    .brand {
+      flex: 0 1 auto;
     }
 
     .topbar nav.primary-nav,
     .site-header-nav {
-      order: 0;
-      width: auto;
       margin-left: auto;
-      overflow: visible;
-      padding-bottom: 0;
     }
 
     .site-header-actions,
@@ -645,11 +758,65 @@
     }
   }
 
-  @media (max-width: 420px) {
+  @media (max-width: 900px) {
+    .nav-toggle {
+      display: inline-flex;
+    }
+
+    .topbar nav.primary-nav,
+    .site-header-nav {
+      position: absolute;
+      top: calc(100% + 1px);
+      right: 0;
+      left: 0;
+      z-index: 40;
+      display: none;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
+      margin: 0;
+      padding: 10px 12px 14px;
+      border: 1px solid color-mix(in oklch, var(--header-foreground) 14%, transparent);
+      border-top: 0;
+      border-radius: 0 0 16px 16px;
+      background: var(--header-bg);
+      box-shadow: 0 22px 36px oklch(0.12 0.03 165 / 26%);
+    }
+
+    .topbar nav.primary-nav.is-open,
+    .site-header-nav.is-open {
+      display: flex;
+    }
+
+    .topbar nav.primary-nav .nav-link,
+    .site-header-nav .site-header-link {
+      width: 100%;
+      min-height: 42px;
+      justify-content: flex-start;
+      font-size: 13px;
+    }
+
+    .site-header-actions > button:not(.logout-button):not(.nav-toggle) {
+      width: 38px;
+      min-width: 38px;
+      height: 38px;
+      min-height: 38px;
+      padding: 0;
+      gap: 0;
+      font-size: 0;
+    }
+
+    .site-header-actions > button:not(.logout-button):not(.nav-toggle) svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+
+  @media (max-width: 520px) {
     .site-header-inner,
     .topbar-inner {
-      padding: 8px 14px;
-      gap: 6px 10px;
+      gap: 8px;
+      padding: 0 12px;
     }
 
     .brand small,
@@ -668,18 +835,8 @@
       font-size: 15px;
     }
 
-    .site-header-actions,
-    .topbar .header-actions {
-      gap: 6px;
-    }
-
-    .language-switch {
-      height: 30px;
-    }
-
-    .language-switch button {
-      min-width: 28px;
-      font-size: 11px;
+    .logout-button {
+      padding: 0 10px;
     }
   }
 
@@ -1359,46 +1516,47 @@
   .signin-card {
     position: relative;
     width: 100%;
-    max-width: 860px;
-    padding: 36px 38px 38px calc(44% + 34px);
+    max-width: 960px;
+    display: grid;
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+    grid-template-rows: auto auto auto;
+    padding: 0;
     border-radius: 22px;
-    border-top: 1px solid var(--border);
+    border-top: 0;
     box-shadow: var(--shadow-lift);
     overflow: hidden;
   }
 
-  .signin-card::before {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 44%;
+  .signin-aside {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    position: relative;
     background: var(--header-bg);
+    overflow: hidden;
   }
 
-  .signin-card::after {
+  .signin-aside::after {
     content: "";
     position: absolute;
-    top: -120px;
+    top: -130px;
     left: -110px;
-    width: 300px;
-    height: 300px;
-    border: 1px solid color-mix(in oklch, var(--header-foreground) 15%, transparent);
+    width: 320px;
+    height: 320px;
+    border: 1px solid color-mix(in oklch, var(--header-foreground) 14%, transparent);
     border-radius: 50%;
     box-shadow:
-      0 0 0 44px color-mix(in oklch, var(--header-foreground) 4%, transparent),
-      0 0 0 88px color-mix(in oklch, var(--header-foreground) 2.5%, transparent);
+      0 0 0 46px color-mix(in oklch, var(--header-foreground) 4%, transparent),
+      0 0 0 92px color-mix(in oklch, var(--header-foreground) 2.5%, transparent);
     pointer-events: none;
   }
 
-  .signin-card > * {
-    position: relative;
-    z-index: 1;
-  }
-
   .signin-card h1 {
-    margin: 0 0 20px;
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
+    padding: 38px 38px 0;
     color: var(--foreground);
-    font-size: 26px;
+    font-size: 27px;
     font-weight: 650;
     letter-spacing: -0.035em;
     line-height: 1.15;
@@ -1412,6 +1570,18 @@
     margin-bottom: 14px;
     border-radius: 999px;
     background: var(--highlight);
+  }
+
+  .signin-card h1 + div {
+    grid-column: 2;
+    grid-row: 2;
+    padding: 18px 38px 0;
+  }
+
+  .signin-card form {
+    grid-column: 2;
+    grid-row: 3;
+    padding: 0 38px 40px;
   }
 
   .role-option {
@@ -1822,6 +1992,103 @@
     color: var(--primary);
     font-size: 22px;
     letter-spacing: -0.03em;
+  }
+
+  .booking-summary-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .assignment-summary-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    background: color-mix(in oklch, var(--header-foreground) 5%, transparent);
+    border-color: color-mix(in oklch, var(--header-foreground) 16%, transparent);
+  }
+
+  .assignment-summary-bar span {
+    color: color-mix(in oklch, var(--header-foreground) 92%, transparent);
+  }
+
+  .assignment-summary-bar strong {
+    color: var(--header-foreground);
+    font-size: 17px;
+    letter-spacing: -0.02em;
+  }
+
+  .booking-idle {
+    width: min(920px, 100%);
+    display: grid;
+    grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+    grid-template-rows: auto auto auto;
+    column-gap: 24px;
+    align-content: start;
+  }
+
+  .booking-idle .booking-summary-head {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    margin: -24px 0 -24px -24px;
+    padding: 28px;
+    border-radius: 0 0 0 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 20px;
+  }
+
+  .booking-idle .assignment-passengers {
+    grid-column: 2;
+    grid-row: 1;
+    padding-top: 4px;
+  }
+
+  .booking-idle .form-fields {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .booking-idle .assignment-idle-actions {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
+  .booking-idle .assignment-idle-actions .border-t {
+    margin-top: 4px;
+    padding: 14px 16px;
+    border: 1px solid var(--border) !important;
+    border-radius: 12px;
+    background: var(--secondary);
+  }
+
+  .booking-idle .assignment-idle-actions .border-t strong {
+    color: var(--primary);
+    font-size: 22px;
+    letter-spacing: -0.03em;
+  }
+
+  @media (max-width: 760px) {
+    .booking-idle {
+      display: block;
+      width: min(480px, 100%);
+    }
+
+    .booking-idle .booking-summary-head {
+      margin: -24px -24px 0;
+      border-radius: 0 0 20px 20px;
+    }
+
+    .assignment-summary-bar {
+      flex-direction: row;
+      align-items: center;
+    }
+
+    .booking-idle .assignment-passengers {
+      padding-top: 20px;
+    }
   }
 
   /* Admin/operations drawers share the redesigned dialog surface. */
@@ -2272,20 +2539,40 @@
 
   @media (max-width: 880px) {
     .signin-card {
+      display: block;
+      grid-template-rows: none;
       max-width: 620px;
-      padding: 172px 28px 32px;
+      padding: 160px 28px 32px;
     }
 
-    .signin-card::before {
+    .signin-aside {
+      grid-column: auto;
+      grid-row: auto;
+      position: absolute;
       inset: 0 0 auto 0;
       width: 100%;
-      height: 160px;
+      height: 140px;
     }
 
-    .signin-card::after {
+    .signin-aside::after {
       top: -120px;
       left: auto;
       right: -110px;
+    }
+
+    .signin-card h1,
+    .signin-card h1 + div,
+    .signin-card form {
+      padding-left: 28px;
+      padding-right: 28px;
+    }
+
+    .signin-card h1 {
+      padding-top: 0;
+    }
+
+    .signin-card form {
+      padding-bottom: 32px;
     }
   }
 }

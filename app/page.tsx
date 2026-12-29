@@ -712,7 +712,7 @@ export default function Home({
   }
 
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <main className="min-h-screen bg-background text-foreground passenger-page">
       <SiteHeader
         subtitle={`${originName} Terminal`}
         onBrandClick={closeBooking}
@@ -757,7 +757,7 @@ export default function Home({
             </h1>
           </div>
 
-          <div className="search-card relative grid gap-1 rounded-2xl border border-border bg-card p-2 shadow-(--shadow-lift) sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)_minmax(0,1.15fr)_auto]">
+          <div className="search-card assignment-search relative grid gap-1 rounded-2xl border border-border bg-card p-2 shadow-(--shadow-lift) sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)_minmax(0,1.15fr)_auto]">
             {/* origin — fixed */}
             <label className="min-w-0 cursor-pointer rounded-xl px-3.5 py-2.5 transition-colors hover:bg-secondary focus-within:bg-secondary">
               <span className="mb-2.5 block text-[11px] font-medium text-muted-foreground">
@@ -931,7 +931,7 @@ export default function Home({
                 return (
                   <article
                     key={trip.tripId}
-                    className="grid gap-4 rounded-2xl border border-border bg-card p-4 shadow-(--shadow-card) transition-shadow hover:shadow-(--shadow-lift) sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-5"
+                    className="assignment-trip-card grid gap-4 rounded-2xl border border-border bg-card p-4 shadow-(--shadow-card) transition-shadow hover:shadow-(--shadow-lift) sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-5"
                   >
                     <div className="flex min-w-0 flex-wrap items-start gap-x-6 gap-y-4">
                       <div className="w-[84px] shrink-0">
@@ -1263,41 +1263,43 @@ export default function Home({
             onClick={closeBooking}
             aria-label="Close booking"
           />
-          <aside className="booking-panel">
-            <div className="panel-head">
-              <div className="min-w-0">
-                <p className="eyebrow dark">
-                  {lang === "EN" ? "New booking" : "አዲስ ቦታ ማስያዝ"}
-                </p>
-                <h2>
-                  {selectedRoute.name}
-                </h2>
+          <aside className={paymentStep === "idle" ? "booking-panel booking-idle" : "booking-panel booking-pay"}>
+            <div className="panel-head booking-summary-head">
+              <div className="booking-summary-top">
+                <div className="min-w-0">
+                  <p className="eyebrow dark">
+                    {lang === "EN" ? "New booking" : "አዲስ ቦታ ማስያዝ"}
+                  </p>
+                  <h2>
+                    {selectedRoute.name}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  className="close-button"
+                  data-autofocus
+                  onClick={closeBooking}
+                  aria-label="Close"
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
               </div>
-              <button
-                type="button"
-                className="close-button"
-                data-autofocus
-                onClick={closeBooking}
-                aria-label="Close"
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
+
+              <div className="assignment-summary-bar mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/60 px-4 py-3">
+                <span className="text-xs text-muted-foreground">
+                  {selectedVehicle.type === "BUS"
+                    ? "Regional Bus"
+                    : "Minibus"}{" "}
+                  · {selectedVehicle.plateNumber}
+                </span>
+                <strong className="text-sm font-semibold text-foreground">
+                  {formatTime(selectedTrip.launchHour, selectedTrip.launchMinute)}{" "}
+                  {selectedTrip.periodLabel}
+                </strong>
+              </div>
             </div>
 
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-secondary/60 px-4 py-3">
-              <span className="text-xs text-muted-foreground">
-                {selectedVehicle.type === "BUS"
-                  ? "Regional Bus"
-                  : "Minibus"}{" "}
-                · {selectedVehicle.plateNumber}
-              </span>
-              <strong className="text-sm font-semibold text-foreground">
-                {formatTime(selectedTrip.launchHour, selectedTrip.launchMinute)}{" "}
-                {selectedTrip.periodLabel}
-              </strong>
-            </div>
-
-            <div className="flex items-center justify-between gap-4 py-5">
+            <div className="assignment-passengers flex items-center justify-between gap-4 py-5">
               <div>
                 <strong className="block text-sm font-semibold text-foreground">
                   {lang === "EN" ? "Passengers" : "ተሳፋሪዎች"}
@@ -1371,7 +1373,7 @@ export default function Home({
             </div>
 
             {paymentStep === "idle" ? (
-              <div className="mt-5">
+              <div className="assignment-idle-actions mt-5">
                 {bookingError ? (
                   <p role="alert" className="login-error mb-4">
                     {bookingError}
@@ -1397,7 +1399,7 @@ export default function Home({
                 </button>
               </div>
             ) : paymentStep === "verifying" ? (
-              <div className="verify-loading">
+              <div className="verify-loading booking-pay-main">
                 <div className="verify-spinner" aria-hidden="true" />
                 <p>{lang === "EN" ? "Verifying your payment…" : "ክፍያዎን በማረጋገጥ ላይ…"}</p>
                 <span className="verify-loading-hint">
@@ -1407,7 +1409,7 @@ export default function Home({
                 </span>
               </div>
             ) : paymentStep === "success" ? (
-              <div className="verify-result success" role="status">
+              <div className="verify-result success booking-pay-main" role="status">
                 <div className="verify-result-mark">
                   <Check size={26} strokeWidth={2.5} aria-hidden="true" />
                 </div>
@@ -1439,8 +1441,8 @@ export default function Home({
                 </button>
               </div>
             ) : (
-              <>
-                <div className="mt-5 flex items-center justify-between gap-4 border-t border-border pt-4">
+              <div className="booking-pay-main">
+                <div className="pay-total flex items-center justify-between gap-4">
                   <span className="text-sm text-muted-foreground">
                     {lang === "EN" ? "Total" : "ጠቅላላ"}
                   </span>
@@ -1527,7 +1529,7 @@ export default function Home({
                     {lang === "EN" ? "Change details" : "ዝርዝሮችን ቀይር"}
                   </button>
                 </div>
-              </>
+              </div>
             )}
           </aside>
         </div>
